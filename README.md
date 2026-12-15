@@ -4,6 +4,8 @@
 
 Webcam or mouse/touch. Hand tracking runs on your device, and no video is uploaded.
 
+This game was designed through rage prompting.
+
 **Webcam Fruit Ninja** powered by [Google MediaPipe Hand Landmarker](https://developers.google.com/mediapipe/solutions/vision/hand_landmarker). Your **index fingertip** (landmark 8) is the blade — swipe to slice falling fruit, dodge bombs, keep 3 lives.
 
 Mac-first scaffold (OpenCV + MediaPipe Python Tasks). The same Hand Landmarker `.task` model runs on **Android / iOS / Web** via MediaPipe Tasks — this repo is a clean Python reference you can port.
@@ -29,13 +31,23 @@ Mac-first scaffold (OpenCV + MediaPipe Python Tasks). The same Hand Landmarker `
 
 ## Browser version
 
-`web/` is a static port of the game: the same rules as `game.py`, MediaPipe Hand Landmarker running in the browser (Tasks Vision JS, GPU with a CPU fallback), and Canvas 2D rendering. There's no build step. To run it locally, serve the folder:
+Play the [16-level campaign](docs/campaign.md) or choose **Endless**. Each campaign level has its own fruit target and throw pattern. Unlocks and best scores stay on this device.
+
+Open the game over HTTPS or localhost in a current browser. **No app, native helper or inference server is needed.** The browser downloads the MediaPipe runtime and hand model when you choose webcam. Frames aren't uploaded or saved.
+
+Webcam mode puts you in the bamboo grove. Hand tracking uses the original video; an optional browser worker cuts you out of the room. Edges can be imperfect. If the effect is unavailable or slow, you can still play with the tracked blade over the forest. Mouse/touch needs no camera or models. See [browser requirements, performance limits and fallback tests](docs/webcam.md).
+
+The bundled [Google MediaPipe Selfie Segmenter](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter) is the unmodified [square FP16 v1 model](https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite), distributed under [Apache 2.0](web/selfie_segmenter.LICENSE.txt). Its [model card](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Square) lists the SHA-256 checked by `tests/portrait.test.mjs`.
+
+The four instrumentals **Dojo Chop**, **Blade Rhythm**, **Bamboo Slice** and **Ninja Dojo** were supplied by the project creator as Google Flow Music (Lyria) generations. The original MP3s include their embedded cover art. See [soundtrack measurements and level cues](docs/music.md) and [Flow Music usage terms](https://www.flowmusic.app/pricing).
+
+`web/` contains only static files. For local development, any static host works; this optional example just serves files and does no camera processing:
 
 ```bash
 python3 -m http.server -d web 8000   # then open http://localhost:8000
 ```
 
-It's deployed to Vercel from `web/` (`vercel deploy --prod` inside that folder).
+For Git-based hosting on Vercel, the project Root Directory is `web/`. No build step is needed.
 
 ## Quickstart (macOS)
 
@@ -199,4 +211,4 @@ Python here is the fastest way to iterate on feel; MediaPipe keeps inference por
 
 ## License
 
-MIT © 2026 Joe Xu — see [LICENSE](LICENSE).
+Project code: MIT © 2026 Joe Xu — see [LICENSE](LICENSE). The code license does not grant rights to the bundled model, soundtrack or embedded artwork; see the credits above.

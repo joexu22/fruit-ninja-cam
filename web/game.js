@@ -1,5 +1,8 @@
-// Browser port of fruit_ninja_cam: same game rules as src/fruit_ninja_cam/game.py,
-// MediaPipe Tasks Vision (JS) for hand tracking, Canvas 2D for rendering.
+// Browser port with local MediaPipe tracking and Canvas 2D rendering.
+import { COMBO_WINDOW, SLOW, Throws, Practice, lessons, cut, swipeAngle, trackCameraTip } from "./play.mjs";
+import { BeatClock, Music, campaignSet } from "./rhythm.mjs";
+import { levels, LevelRun, Progress } from "./campaign.mjs";
+import { CameraFrames, Portrait } from "./portrait.mjs";
 
 const VISION_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const MODEL_URL =
@@ -8,15 +11,10 @@ const MODEL_URL =
 // --- config (mirrors config.py) ---------------------------------------------
 const CFG = {
   REF_HEIGHT: 720,
-  INDEX_FINGERTIP: 8,
   TRAIL_MAX_POINTS: 16,
   TRAIL_MAX_AGE: 0.35,
   STARTING_LIVES: 3,
   GRAVITY: 1400,
-  SPAWN_INTERVAL_START: 1.1,
-  SPAWN_INTERVAL_MIN: 0.45,
-  SPAWN_INTERVAL_DECAY: 0.985,
-  BOMB_CHANCE: 0.18,
   FRUIT_R_MIN: 36,
   FRUIT_R_MAX: 52,
   BOMB_R: 40,
@@ -24,16 +22,14 @@ const CFG = {
   APEX_MAX: 0.18,
   VX_SPREAD_FRAC: 0.22,
   MIN_SLICE_SPEED: 450,
-  SLICE_SCORE: 10,
-  COMBO_WINDOW: 0.6,
-  COMBO_BONUS: 5,
   BLADE_WIDTH: 15,
 };
 
-const GOLD = "#fac456";
-const MINT = "#bef096";
+const GOLD = "#ffdc46";
+const MINT = "#68ffdb";
 const DANGER = "#ff4448";
-const BLADE_GLOW = "#5abeff";
+const BLADE_GLOW = "#28eacf";
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 // Colours converted from theme.py (BGR → RGB).
 const STYLES = {
@@ -48,22 +44,53 @@ const FRUIT_NAMES = Object.keys(STYLES);
 const CLUSTER = [[0, -0.52, 0.42], [-0.46, -0.16, 0.44], [0.46, -0.16, 0.44], [-0.24, 0.34, 0.46], [0.24, 0.34, 0.46], [0, -0.02, 0.46], [0, 0.72, 0.34]];
 
 // --- dom / canvas -------------------------------------------------------------
-const canvas = document.getElementById("stage");
+const byId = (id) => document.getElementById(id);
+const canvas = byId("stage");
 const ctx = canvas.getContext("2d");
-const video = document.getElementById("cam");
-const controls = document.getElementById("controls");
-const statusEl = document.getElementById("status");
-const btnCam = document.getElementById("play-cam");
-const btnPointer = document.getElementById("play-pointer");
+const video = byId("cam");
+const menu = byId("menu");
+const hud = byId("hud");
+const results = byId("results");
+const guide = byId("guide");
+const pauseDialog = byId("break");
+const statusEl = byId("status");
+const btnCam = byId("play-cam");
+const btnPointer = byId("play-pointer");
+const score = byId("score");
+const lives = byId("lives");
+const pauseButton = byId("pause");
+const scoreboard = hud.querySelector(".scoreboard");
+const hint = byId("hint");
+const combo = byId("combo");
+const feedback = byId("feedback");
+const tutorial = byId("tutorial");
+const slow = byId("slow");
+const coach = byId("coach");
+const graduation = byId("graduation");
+const tracking = byId("tracking");
+const levelMap = byId("map");
+const campaign = byId("campaign");
+const endless = byId("endless");
+const next = byId("next");
+const replay = byId("replay");
 
 let W = 0, H = 0, DPR = 1, K = 1; // K scales pixel sizes from the 720p reference
 function resize() {
+  const oldW = W, oldH = H, oldK = K;
   DPR = Math.min(2, window.devicePixelRatio || 1);
   W = window.innerWidth;
   H = window.innerHeight;
   canvas.width = Math.round(W * DPR);
   canvas.height = Math.round(H * DPR);
   K = Math.max(0.6, Math.min(1.5, Math.min(W, H) / CFG.REF_HEIGHT));
+  for (const f of game.fruits) {
+    f.x *= W / oldW; f.vx *= W / oldW;
+    f.y *= H / oldH; f.vy *= H / oldH;
+    f.r = Math.round(f.r * K / oldK);
+  }
+  game.practice?.layout(W, H, K);
+  portrait?.reset();
+  resetBlade();
   spriteCache.clear();
 }
 window.addEventListener("resize", resize);
@@ -72,8 +99,132 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const now = () => performance.now() / 1000;
 
-let bestScore = 0;
-try { bestScore = Number(localStorage.getItem("fnc-best")) || 0; } catch { /* storage unavailable */ }
+const bestKey = () => slow.checked ? "fnc-best-slow" : "fnc-best";
+const bests = new Map();
+const campaignKey = "fnc-campaign-v1";
+let progress = new Progress();
+try {
+  progress = new Progress(localStorage.getItem(campaignKey));
+  tutorial.checked = localStorage.getItem("fnc-tutorial") !== "off";
+  slow.checked = localStorage.getItem("fnc-pace") === "slow";
+  for (const key of ["fnc-best", "fnc-best-slow"]) bests.set(key, Number(localStorage.getItem(key)) || 0);
+} catch { /* The game also works without storage. */ }
+let selected = levels[progress.unlocked - 1]; // null selects Endless
+
+function save(key, value) {
+  try { localStorage.setItem(key, value); return true; } catch { return false; }
+}
+
+function currentBest() {
+  return selected ? progress.best(selected.level, slow.checked) : bests.get(bestKey()) || 0;
+}
+
+function displayBest() {
+  const best = currentBest().toLocaleString();
+  for (const el of document.querySelectorAll("[data-best]")) el.textContent = best;
+}
+
+function selectLevel(stage) {
+  selected = stage;
+  campaign.ariaPressed = String(!!stage);
+  endless.ariaPressed = String(!stage);
+  byId("selection").textContent = stage ? `${stage.level}/${levels.length}` : "";
+  byId("objective").textContent = stage ? `${stage.title} · Slice ${stage.goal}` : "Choose a level";
+  displayBest();
+}
+
+function openMap() {
+  if (btnCam.disabled) { stopCamera(); statusEl.textContent = ""; }
+  const tiles = byId("tiles");
+  tiles.replaceChildren();
+  byId("clears").textContent = `${progress.cleared} / ${levels.length} cleared · Choose a level`;
+  for (const stage of levels) {
+    const { level, title, goal } = stage;
+    const tile = document.createElement("button");
+    const done = level <= progress.cleared;
+    tile.disabled = level > progress.unlocked;
+    tile.classList.toggle("done", done);
+    tile.textContent = level;
+    if (done || tile.disabled) {
+      tile.insertAdjacentHTML("beforeend", `<svg aria-hidden="true"><use href="#${done ? "cup" : "lock"}"/></svg>`);
+    }
+    if (stage === selected) tile.setAttribute("aria-current", "true");
+    const label = `${level}. ${title} · Slice ${goal}`;
+    const best = progress.best(level, slow.checked);
+    tile.setAttribute("aria-label", `${label}, ${done ? "cleared" : tile.disabled ? "locked" : "unlocked"}, best ${best}`);
+    const preview = () => { byId("preview").textContent = `${label} · ${tile.disabled ? "Locked" : `Best ${best}`}`; };
+    tile.onfocus = tile.onpointerenter = preview;
+    tile.onclick = () => {
+      selectLevel(stage);
+      levelMap.close();
+      btnCam.focus();
+    };
+    tiles.append(tile);
+  }
+  levelMap.showModal();
+  tiles.children[(selected?.level ?? progress.unlocked) - 1].focus();
+}
+
+// All audio is optional. Only gesture handlers may create or resume the context.
+const sound = byId("sound");
+const mixer = byId("mixer");
+const masterOn = byId("master-on");
+const musicOn = byId("music-on");
+const volume = byId("volume");
+const trackLabel = byId("track");
+let audio;
+let music;
+try {
+  masterOn.checked = localStorage.getItem("fnc-sound") !== "off";
+  musicOn.checked = localStorage.getItem("fnc-music") !== "off";
+  volume.value = localStorage.getItem("fnc-volume") ?? volume.value;
+} catch { /* defaults */ }
+
+function mix() {
+  const muted = !masterOn.checked || !musicOn.checked || volume.valueAsNumber === 0;
+  sound.ariaPressed = String(masterOn.checked);
+  sound.querySelector("use").setAttribute("href", masterOn.checked ? "#speaker" : "#muted");
+  document.querySelector("header [data-mixer]").classList.toggle("silent", muted);
+  byId("percent").textContent = `${volume.value}%`;
+  volume.setAttribute("aria-valuetext", `${volume.value}%`);
+  music?.mix(volume.valueAsNumber / 100, muted);
+  const track = game.clock?.track ?? (selected && !game.practice ? campaignSet(selected.level).track : null);
+  byId("music-info").textContent = track
+    ? `${selected ? `Level ${selected.level} · ` : ""}${track.title} · ${track.bpm} BPM`
+    : game.practice ? "Tutorial · Effects only" : "Endless · Dojo Chop & Blade Rhythm";
+  byId("music-status").textContent = !masterOn.checked ? "All sound is off."
+    : muted ? "Music muted. Beat timing stays the same."
+    : track && music?.buffers.get(track) === false ? "Track unavailable. Playing silently."
+    : "Press M to toggle music. The tutorial uses sound effects only.";
+}
+
+function enableAudio() {
+  if (!window.AudioContext || !masterOn.checked) return;
+  try {
+    audio ??= new AudioContext();
+    if (audio.state !== "running") audio.resume().catch(() => {});
+    if (!music) {
+      music = new Music(audio);
+      mix();
+    }
+  } catch { /* Browser blocked audio. The beat clock still runs. */ }
+}
+
+function chirp(from, to, length, delay = 0) {
+  if (audio?.state !== "running" || !masterOn.checked) return;
+  const start = audio.currentTime + delay;
+  const tone = audio.createOscillator();
+  const gain = audio.createGain();
+  tone.type = "triangle";
+  tone.frequency.setValueAtTime(from, start);
+  tone.frequency.exponentialRampToValueAtTime(to, start + length);
+  gain.gain.setValueAtTime(.001, start);
+  gain.gain.exponentialRampToValueAtTime(.16, start + .01);
+  gain.gain.exponentialRampToValueAtTime(.001, start + length);
+  tone.connect(gain).connect(audio.destination);
+  tone.start(start);
+  tone.stop(start + length);
+}
 
 // --- sprites -----------------------------------------------------------------
 const spriteCache = new Map();
@@ -183,7 +334,10 @@ function fruitSprite(name, r) {
       g.beginPath(); g.arc(c + r * 0.98 * Math.cos(a), c - r * 0.3 + r * 0.92 * Math.sin(a), r * 0.24, 0, Math.PI * 2); g.fill();
     }
   } else {
-    shade(g, c, r, c, c, r, st.gloss);
+    shade(g, c, r, c, c, r, st.gloss, .4);
+    g.fillStyle = "#fffbd9c9";
+    g.beginPath(); g.ellipse(c - r * .48, c - r * .52, r * .25, r * .1, -.65, 0, 2 * Math.PI); g.fill();
+    g.beginPath(); g.arc(c - r * .7, c - r * .28, r * .063, 0, 2 * Math.PI); g.fill();
   }
   g.globalCompositeOperation = "source-over";
   if (st.stem) drawStem(g, c, r, st.leaf);
@@ -197,15 +351,19 @@ function bombSprite(r) {
   if (spriteCache.has(key)) return spriteCache.get(key);
   const size = r * 2 * 1.42, c = size / 2;
   const [cv, g] = makeCanvas(size);
-  g.fillStyle = "#262022"; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#16172e"; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.fill();
   g.globalCompositeOperation = "source-atop";
   shade(g, c, r, c, c, r, 1.0, 0.6);
-  g.save(); g.translate(c, c); g.rotate((12 * Math.PI) / 180);
-  g.strokeStyle = "#423a3e"; g.lineWidth = r * 0.1; g.beginPath(); g.ellipse(0, 0, r * 0.99, r * 0.3, 0, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = DANGER;
-  for (let k = -2; k <= 2; k++) { g.beginPath(); g.ellipse(k * r * 0.42, k * r * 0.02, r * 0.09, r * 0.16, 0, 0, Math.PI * 2); g.fill(); }
-  g.restore();
   g.globalCompositeOperation = "source-over";
+  g.strokeStyle = "#b9c8e3"; g.lineWidth = r * .06;
+  g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = DANGER; g.lineCap = "round"; g.lineWidth = r * .24;
+  for (const sign of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(c - sign * r * .32, c - r * .25);
+    g.lineTo(c + sign * r * .32, c + r * .39);
+    g.stroke();
+  }
   g.fillStyle = "#5c5254"; g.beginPath(); g.ellipse(c - r * 0.1, c - r * 0.86, r * 0.26, r * 0.16, (-18 * Math.PI) / 180, 0, Math.PI * 2); g.fill();
   const sprite = { canvas: cv, size };
   spriteCache.set(key, sprite);
@@ -255,50 +413,101 @@ function blit(sprite, x, y, rot = 0, alpha = 1) {
 }
 
 // --- game logic (port of game.py) --------------------------------------------
-const State = { MENU: "menu", PLAYING: "playing", GAME_OVER: "over" };
+const State = { MENU: "menu", PLAYING: "playing", GAME_OVER: "over", CLEAR: "clear" };
 
 const game = {
   state: State.MENU,
   score: 0,
   lives: CFG.STARTING_LIVES,
   fruits: [],
-  spawnInterval: CFG.SPAWN_INTERVAL_START,
-  nextSpawnAt: 0,
+  time: 0,
+  pace: 1,
+  practice: null,
+  throws: new Throws(),
+  clock: null,
   lastSliceAt: 0,
   combo: 0,
+  sliced: 0,
+  topCombo: 0,
   events: [],
 
-  start(t) {
+  start(practice) {
     this.state = State.PLAYING;
+    this.time = 0;
+    this.pace = slow.checked ? SLOW : 1;
+    this.practice = practice ? new Practice() : null;
+    this.practice?.layout(W, H, K);
+    this.run = !practice && selected ? new LevelRun(selected, this.pace) : null;
+    this.throws = this.run ? null : new Throws();
+    this.dodged = 0;
     this.score = 0;
     this.lives = CFG.STARTING_LIVES;
     this.fruits = [];
-    this.spawnInterval = CFG.SPAWN_INTERVAL_START;
-    this.nextSpawnAt = t + 0.4;
+    this.clock = practice ? null : this.run?.clock ?? new BeatClock(this.throws.stage, this.pace);
+    this.levelUp = this.launched = false;
     this.lastSliceAt = 0;
     this.combo = 0;
+    this.sliced = this.topCombo = 0;
+    this.events = [];
   },
 
   gravity() { return CFG.GRAVITY * (H / CFG.REF_HEIGHT); },
 
-  update(dt, trail, t) {
-    this.events = [];
-    if (this.state !== State.PLAYING) return;
-    if (t >= this.nextSpawnAt) {
-      this.fruits.push(this.makeProjectile());
-      this.nextSpawnAt = t + this.spawnInterval;
-      this.spawnInterval = Math.max(CFG.SPAWN_INTERVAL_MIN, this.spawnInterval * CFG.SPAWN_INTERVAL_DECAY);
+  update(dt, trail) {
+    // Music keeps its native pitch on Slow. Only the density of launch beats changes.
+    this.launched = false;
+    if (this.run) {
+      const wave = this.run.tick(dt, this.fruits, this.sliced);
+      this.launched = !!wave.length;
+      if (wave.some(item => item.bomb)) trail.length = 0;
+      for (const { x, vx, bomb } of wave) {
+        // Matched vertical paths make pairs sliceable in a single sweep.
+        const f = this.makeProjectile(bomb);
+        f.x = x * W;
+        f.vx = vx * W;
+        f.vy = -Math.sqrt(2 * this.gravity() * (f.y - H * .21));
+        this.fruits.push(f);
+      }
+    } else if (this.clock.tick(dt) && this.fruits.length <= 3) {
+      this.launched = true;
+      const kind = this.throws.next();
+      this.launch(kind);
+      if (kind === "bomb") this.clock.hold(1 / this.pace);
     }
+    dt *= this.pace;
+    this.time += dt;
+    const t = this.time;
+    this.levelUp = false;
     const g = this.gravity();
     for (const f of this.fruits) { f.vy += g * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.vrot * dt; }
     this.resolveSlices(trail, t);
     if (this.state !== State.PLAYING) return;
+    if (this.run && this.sliced >= this.run.stage.goal) {
+      this.state = State.CLEAR;
+      return;
+    }
     this.cullMissed();
-    if (t - this.lastSliceAt > CFG.COMBO_WINDOW) this.combo = 0;
+    if (!this.run && this.events.length && this.state === State.PLAYING) {
+      this.levelUp = this.throws.advance(this.sliced);
+      if (this.levelUp) this.clock.advance(this.throws.stage);
+    }
+    if (t - this.lastSliceAt > COMBO_WINDOW) this.combo = 0;
   },
 
-  makeProjectile() {
-    const isBomb = Math.random() < CFG.BOMB_CHANCE;
+  launch(kind) {
+    const f = this.makeProjectile(kind === "bomb");
+    if (kind === "pair") {
+      // Parallel arcs give the player a predictable horizontal swipe.
+      const gap = Math.min(W * .17, 95 * K);
+      const center = rand(W * .4, W * .6);
+      f.x = center - gap;
+      f.vx = (W / 2 - center) * .55;
+      this.fruits.push({ ...f, x: center + gap, name: f.name === "Apple" ? "Orange" : "Apple" });
+    }
+    this.fruits.push(f);
+  },
+
+  makeProjectile(isBomb) {
     const x = rand(W * 0.15, W * 0.85);
     const y = H + 40 * K;
     const spread = W * CFG.VX_SPREAD_FRAC;
@@ -317,7 +526,7 @@ const game = {
     if (trail.length < 2) return;
     for (const f of this.fruits) {
       if (f.dead) continue;
-      const angle = trailHits(trail, f);
+      const angle = swipeAngle(trail, f, CFG.MIN_SLICE_SPEED * K * this.pace);
       if (angle === null) continue;
       f.dead = true;
       if (f.isBomb) {
@@ -326,11 +535,13 @@ const game = {
         this.fruits = this.fruits.filter((q) => !q.dead);
         return;
       }
-      this.combo = t - this.lastSliceAt <= CFG.COMBO_WINDOW ? this.combo + 1 : 1;
+      this.combo = t - this.lastSliceAt <= COMBO_WINDOW ? this.combo + 1 : 1;
       this.lastSliceAt = t;
-      const points = CFG.SLICE_SCORE + Math.max(0, this.combo - 1) * CFG.COMBO_BONUS;
-      this.score += points;
-      this.events.push({ ...f, points, angle, combo: this.combo });
+      const hit = cut(f, angle, this.combo);
+      this.score += hit.points;
+      this.sliced++;
+      this.topCombo = Math.max(this.topCombo, this.combo);
+      this.events.push(hit);
     }
     this.fruits = this.fruits.filter((q) => !q.dead);
   },
@@ -339,10 +550,11 @@ const game = {
     const kept = [];
     for (const f of this.fruits) {
       if (f.y - f.r > H + 10 * K) {
-        if (!f.isBomb) {
+        if (f.isBomb) this.dodged++;
+        else {
           this.lives -= 1;
-          fx.lifeLost = 1;
-          if (this.lives <= 0) { this.lives = 0; this.state = State.GAME_OVER; }
+          this.events.push({ ...f, missed: true });
+          if (this.lives === 0) { this.state = State.GAME_OVER; break; }
         }
         continue;
       }
@@ -352,29 +564,15 @@ const game = {
   },
 };
 
-function segmentCircleHit(ax, ay, bx, by, cx, cy, r) {
-  const abx = bx - ax, aby = by - ay, acx = cx - ax, acy = cy - ay;
-  const len2 = abx * abx + aby * aby;
-  if (len2 <= 1e-6) return Math.hypot(acx, acy) <= r;
-  const t = clamp((acx * abx + acy * aby) / len2, 0, 1);
-  return Math.hypot(ax + t * abx - cx, ay + t * aby - cy) <= r;
-}
-
-function trailHits(trail, f) {
-  for (let i = 1; i < trail.length; i++) {
-    const a = trail[i - 1], b = trail[i];
-    const dt = b.t - a.t;
-    if (dt <= 0) continue;
-    if (Math.hypot(b.x - a.x, b.y - a.y) / dt < CFG.MIN_SLICE_SPEED * K) continue;
-    if (segmentCircleHit(a.x, a.y, b.x, b.y, f.x, f.y, f.r)) return Math.atan2(b.y - a.y, b.x - a.x);
-  }
-  return null;
-}
-
 // --- input: blade trail from hand tracking or pointer ------------------------
 const trail = [];
 let tip = null;
 let tipSeenAt = 0;
+
+function resetBlade() {
+  tip = null;
+  trail.length = 0;
+}
 
 function pushTip(x, y, t) {
   tip = { x, y };
@@ -385,26 +583,36 @@ function pushTip(x, y, t) {
 
 function ageTrail(t) {
   while (trail.length && t - trail[0].t > CFG.TRAIL_MAX_AGE) trail.shift();
-  if (t - tipSeenAt > 0.25) tip = null;
+  if (t - tipSeenAt > 0.25) {
+    tip = null;
+    if (mode === "cam") trail.length = 0;
+  }
 }
 
 canvas.addEventListener("pointermove", (e) => {
+  if (mode !== "pointer" || game.state !== State.PLAYING || !e.isPrimary) return;
   if (e.pointerType === "mouse" || e.buttons || e.pointerType === "touch") {
-    for (const ev of e.getCoalescedEvents ? e.getCoalescedEvents() : [e]) pushTip(ev.clientX, ev.clientY, now());
+    const events = e.getCoalescedEvents?.();
+    for (const ev of events?.length ? events : [e]) pushTip(ev.clientX, ev.clientY, ev.timeStamp / 1000);
   }
 });
 canvas.addEventListener("pointerdown", (e) => {
-  pushTip(e.clientX, e.clientY, now());
-  if (game.state !== State.PLAYING && mode) begin();
+  if (mode !== "pointer" || game.state !== State.PLAYING || !e.isPrimary) return;
+  resetBlade();
+  pushTip(e.clientX, e.clientY, e.timeStamp / 1000);
 });
+canvas.addEventListener("pointercancel", resetBlade);
 
 // --- hand tracking -----------------------------------------------------------
 let landmarker = null;
+let portrait = null;
+let modelLoading = null;
+let cameraRequest = 0;
 let mode = null; // "cam" | "pointer"
-let lastVideoTime = -1;
+let cameraFrames = null;
+let hasTracked = false;
 
-async function initCamera() {
-  statusEl.textContent = "Loading hand-tracking model…";
+async function loadTracker() {
   const { FilesetResolver, HandLandmarker } = await import(`${VISION_URL}/vision_bundle.mjs`);
   const fileset = await FilesetResolver.forVisionTasks(`${VISION_URL}/wasm`);
   const opts = (delegate) => ({
@@ -416,42 +624,112 @@ async function initCamera() {
     minTrackingConfidence: 0.5,
   });
   try {
-    landmarker = await HandLandmarker.createFromOptions(fileset, opts("GPU"));
+    return await HandLandmarker.createFromOptions(fileset, opts("GPU"));
   } catch {
-    landmarker = await HandLandmarker.createFromOptions(fileset, opts("CPU"));
+    return HandLandmarker.createFromOptions(fileset, opts("CPU"));
   }
-  statusEl.textContent = "Waiting for camera permission…";
-  const stream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
-    audio: false,
-  });
-  video.srcObject = stream;
-  await video.play();
+}
+
+function stopCamera() {
+  cameraRequest++;
+  portrait?.close();
+  portrait = null;
+  ctx.clearRect(0, 0, W, H);
+  video.srcObject?.getTracks().forEach((track) => track.stop());
+  video.srcObject = null;
+  cameraFrames = null;
+  btnCam.disabled = false;
+}
+
+async function startCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    statusEl.textContent = "Camera unavailable. Use HTTPS or localhost, or choose mouse / touch.";
+    return;
+  }
+  const request = ++cameraRequest;
+  btnCam.disabled = true;
+  statusEl.textContent = "Loading hand tracking…";
+  try {
+    if (!landmarker) {
+      modelLoading ??= loadTracker().finally(() => { modelLoading = null; });
+      landmarker = await modelLoading;
+    }
+    if (request !== cameraRequest) return;
+    statusEl.textContent = "Allow camera access to start, or choose mouse / touch.";
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+      audio: false,
+    });
+    // Mouse/touch remains available even while a permission prompt is pending.
+    if (request !== cameraRequest) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    stream.getVideoTracks()[0].onended = () => {
+      if (request === cameraRequest) showMenu("Camera disconnected. Try again or choose mouse / touch.");
+    };
+    video.srcObject = stream;
+    await video.play();
+    if (request !== cameraRequest) return;
+    mode = "cam";
+    cameraFrames = new CameraFrames();
+    portrait = new Portrait(VISION_URL);
+    begin(tutorial.checked);
+  } catch (err) {
+    if (request !== cameraRequest) return;
+    stopCamera();
+    statusEl.textContent = err.name === "NotAllowedError"
+      ? "Camera access denied. Allow access and retry, or choose mouse / touch."
+      : "Couldn’t start hand tracking. Retry or choose mouse / touch.";
+    btnPointer.focus();
+  }
 }
 
 function videoRect() {
   const vw = video.videoWidth, vh = video.videoHeight;
   const s = Math.max(W / vw, H / vh);
   const dw = vw * s, dh = vh * s;
-  return { dw, dh, ox: (W - dw) / 2, oy: (H - dh) / 2 };
+  return { dw, dh, ox: (W - dw) / 2, oy: (H - dh) / 2, width: W, height: H };
 }
 
 function trackHand(t) {
-  if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
-  lastVideoTime = video.currentTime;
-  const res = landmarker.detectForVideo(video, performance.now());
+  if (!landmarker || !cameraFrames?.take(video, t * 1000)) return;
+  // The cutout is cosmetic. Track the original frame even when the forest
+  // effect is warming up, behind, or unavailable.
+  const started = performance.now();
+  const res = landmarker.detectForVideo(video, started);
   const hand = res.landmarks && res.landmarks[0];
-  if (!hand) return;
-  const p = hand[CFG.INDEX_FINGERTIP];
-  const { dw, dh, ox, oy } = videoRect();
-  pushTip(ox + (1 - p.x) * dw, oy + p.y * dh, t); // mirrored selfie view
+  portrait?.capture(video, hand, performance.now() - started);
+  tip = trackCameraTip(trail, hand, t, videoRect(), CFG.TRAIL_MAX_POINTS);
+  if (!tip) return;
+  tipSeenAt = t;
+  hasTracked = true;
 }
 
 // --- effects -----------------------------------------------------------------
-const fx = { halves: [], particles: [], texts: [], shake: 0, flash: 0, lifeLost: 0, scoreShown: 0, scorePop: 0, overAt: 0 };
+const fx = { halves: [], particles: [], cuts: [], texts: [], shake: 0, flash: 0, lifeLost: 0, overAt: 0 };
+
+function missFx(e) {
+  fx.lifeLost = 1;
+  fx.texts.push({ x: e.x, y: H - 52, text: "MISS  −1 ♥", color: "#ff7581", life: 1, small: true });
+  chirp(340, 105, .28);
+  feedback.textContent = `Miss! ${game.lives} ${game.lives === 1 ? "life" : "lives"} left.`;
+}
 
 function spawnSliceFx(e) {
   const st = STYLES[e.name];
+  const chained = e.combo >= 2;
+  fx.texts.push({
+    x: e.x, y: e.y - e.r, text: `+${e.points}`, color: chained ? MINT : GOLD, life: .9,
+    label: chained ? `${e.combo}× COMBO!` : "",
+  });
+  // Let a sweep through several fruit play a little rising riff:
+  // players can hear the combo grow without looking away from the next toss.
+  const pitch = 360 * Math.pow(1.17, Math.min(e.combo, 8));
+  chirp(pitch, pitch * 2.1, .16);
+  if (!game.practice) feedback.textContent = `${e.name}, plus ${e.points}. ${chained ? e.combo + " hit combo. " : ""}Score ${game.score}.`;
+  fx.cuts.push({ x: e.x, y: e.y, r: e.r, angle: e.angle, life: .18, color: chained ? MINT : st.juice });
+  if (reducedMotion.matches) return;
   const nx = -Math.sin(e.angle), ny = Math.cos(e.angle);
   const push = 150 * K;
   for (const side of [-1, 1]) {
@@ -461,7 +739,7 @@ function spawnSliceFx(e) {
       rot: 0, vrot: side * rand(2, 4), life: 1.6,
     });
   }
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < (chained ? 28 : 18); i++) {
     const a = rand(0, Math.PI * 2), sp = rand(80, 420) * K;
     fx.particles.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp + e.vx * 0.3, vy: Math.sin(a) * sp - 120 * K, r: rand(2, 6) * K, color: st.juice, life: rand(0.4, 0.9), max: 0.9, g: 1 });
   }
@@ -469,13 +747,18 @@ function spawnSliceFx(e) {
     const a = e.angle + rand(-0.5, 0.5) + (i % 2 ? Math.PI : 0), sp = rand(300, 700) * K;
     fx.particles.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: rand(1.5, 3) * K, color: "#fff6d8", life: rand(0.15, 0.35), max: 0.35, g: 0.2, add: true });
   }
-  if (e.quiet) return;
-  fx.texts.push({ x: e.x, y: e.y - e.r, text: `+${e.points}`, color: GOLD, life: 0.9 });
-  if (e.combo >= 2) fx.texts.push({ x: e.x, y: e.y - e.r - 34 * K, text: `COMBO x${e.combo}`, color: MINT, life: 0.9, small: true });
   fx.shake = Math.max(fx.shake, 0.18);
 }
 
 function spawnBombFx(e) {
+  if (game.practice) {
+    chirp(260, 125, .19);
+    fx.texts.push({ x: e.x, y: e.y - e.r, text: "Careful!", color: "#ff8580", life: .75, small: true });
+    return;
+  }
+  chirp(190, 38, .5);
+  fx.texts.push({ x: e.x, y: e.y, text: "BOOM!", color: "#ff7950", life: .8 });
+  if (reducedMotion.matches) return;
   fx.flash = 1;
   fx.shake = 0.7;
   for (let i = 0; i < 70; i++) {
@@ -492,6 +775,8 @@ function spawnBombFx(e) {
 
 function updateFx(dt) {
   const g = game.gravity();
+  for (const hit of fx.cuts) hit.life -= dt;
+  fx.cuts = fx.cuts.filter(hit => hit.life > 0);
   for (const h of fx.halves) { h.vy += g * dt; h.x += h.vx * dt; h.y += h.vy * dt; h.rot += h.vrot * dt; h.life -= dt; }
   fx.halves = fx.halves.filter((h) => h.life > 0 && h.y - h.r < H + 60);
   for (const p of fx.particles) {
@@ -499,29 +784,30 @@ function updateFx(dt) {
     if (p.grow) p.r += p.grow * dt;
   }
   fx.particles = fx.particles.filter((p) => p.life > 0);
-  for (const t of fx.texts) { t.y -= 60 * K * dt; t.life -= dt; }
+  for (const t of fx.texts) {
+    if (!reducedMotion.matches) t.y -= 55 * K * dt;
+    t.life -= dt;
+  }
   fx.texts = fx.texts.filter((t) => t.life > 0);
   fx.shake = Math.max(0, fx.shake - dt * 1.6);
   fx.flash = Math.max(0, fx.flash - dt * 2.5);
   fx.lifeLost = Math.max(0, fx.lifeLost - dt * 2);
-  fx.scorePop = Math.max(0, fx.scorePop - dt * 3);
-  if (fx.scoreShown < game.score) { fx.scoreShown = Math.min(game.score, fx.scoreShown + Math.max(1, (game.score - fx.scoreShown) * 10 * dt)); fx.scorePop = 1; }
-  else fx.scoreShown = game.score;
 }
 
 // --- drawing -----------------------------------------------------------------
 function drawBackdrop() {
-  if (mode === "cam" && video.readyState >= 2) {
+  ctx.clearRect(0, 0, W, H);
+  // Transparent pixels reveal grove.svg. Never flash an unmasked camera frame.
+  ctx.fillStyle = "rgba(3,16,36,.36)";
+  ctx.fillRect(0, 0, W, H);
+  const person = portrait?.image;
+  if (person && video.readyState >= 2) {
     const { dw, dh, ox, oy } = videoRect();
     ctx.save();
-    ctx.filter = "brightness(0.62) saturate(0.7)";
+    ctx.globalAlpha = .76;
     ctx.translate(W, 0); ctx.scale(-1, 1);
-    ctx.drawImage(video, ox, oy, dw, dh);
+    ctx.drawImage(person, ox, oy, dw, dh);
     ctx.restore();
-  } else {
-    const grad = ctx.createRadialGradient(W * 0.5, H * 0.42, 0, W * 0.5, H * 0.5, Math.max(W, H) * 0.75);
-    grad.addColorStop(0, "#3a3840"); grad.addColorStop(1, "#141318");
-    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
   }
   const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
   v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.55)");
@@ -534,8 +820,39 @@ function drawShadow(x, y, r) {
   ctx.fillStyle = grad; ctx.fillRect(x - r * 1.4, y - r * 1.2, r * 3, r * 3);
 }
 
+function drawPractice(p) {
+  const { ring, fruits } = p;
+  ctx.save();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = MINT;
+  if (ring) {
+    ctx.fillStyle = "#08253eaa";
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.r, 0, 2 * Math.PI);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = MINT;
+    ctx.beginPath(); ctx.arc(ring.x, ring.y, 6, 0, 2 * Math.PI); ctx.fill();
+  } else if (fruits.length) {
+    const target = fruits.at(-1);
+    const vertical = p.step === 2;
+    const x = vertical ? target.x : W / 2;
+    const length = vertical ? target.r * 1.7 : Math.min(W * .4, target.r * 4);
+    ctx.translate(x, target.y);
+    if (vertical) ctx.rotate(Math.PI / 2);
+    ctx.setLineDash([8, 8]);
+    ctx.beginPath(); ctx.moveTo(-length, 0); ctx.lineTo(length, 0); ctx.stroke();
+    ctx.setLineDash([]);
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo((length - 9) * side, -9); ctx.lineTo(length * side, 0);
+      ctx.lineTo((length - 9) * side, 9); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 function drawFruits(t) {
-  for (const f of game.fruits) {
+  if (game.practice) drawPractice(game.practice);
+  for (const f of game.practice?.fruits ?? game.fruits) {
     drawShadow(f.x, f.y, f.r);
     if (f.isBomb) {
       ctx.save();
@@ -546,7 +863,7 @@ function drawFruits(t) {
       blit(bombSprite(f.r), f.x, f.y, f.rot);
       const a = f.rot - Math.PI / 2 - 0.3;
       const sx = f.x + Math.cos(a) * f.r * 1.15, sy = f.y + Math.sin(a) * f.r * 1.15;
-      const flick = 0.7 + 0.3 * Math.sin(t * 40);
+      const flick = reducedMotion.matches ? 1 : 0.8 + 0.2 * Math.sin(t * 12);
       const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 14 * K);
       sg.addColorStop(0, `rgba(255,250,210,${flick})`); sg.addColorStop(0.4, "rgba(255,170,60,0.6)"); sg.addColorStop(1, "rgba(255,120,40,0)");
       ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, 14 * K, 0, Math.PI * 2); ctx.fill();
@@ -581,6 +898,25 @@ function drawParticles() {
     if (p.add) ctx.globalCompositeOperation = "lighter";
     ctx.fillStyle = p.color;
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
+// A short, tapered glint follows the actual cut angle, even on a low-frame-rate camera.
+function drawCuts() {
+  for (const hit of fx.cuts) {
+    ctx.save();
+    ctx.translate(hit.x, hit.y);
+    ctx.rotate(hit.angle);
+    const fade = hit.life / .18;
+    ctx.globalAlpha = fade;
+    ctx.scale(hit.r * (reducedMotion.matches ? 1 : 1.6 - fade * .6), hit.r);
+    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = hit.color;
+    ctx.lineWidth = .04;
+    ctx.beginPath(); ctx.moveTo(-1.6, 0); ctx.lineTo(0, -.11);
+    ctx.lineTo(1.6, 0); ctx.lineTo(0, .11); ctx.closePath();
+    ctx.stroke(); ctx.fill();
     ctx.restore();
   }
 }
@@ -622,10 +958,11 @@ function ribbon(pts, width) {
 }
 
 function drawBlade(t) {
+  if (reducedMotion.matches) t = 0;
   const pts = smooth(trail.map((p) => ({ x: p.x, y: p.y })));
   if (pts.length >= 2) {
     ctx.save();
-    ctx.fillStyle = "rgba(90,190,255,0.45)";
+    ctx.fillStyle = "rgba(50,245,225,0.48)";
     ctx.shadowColor = BLADE_GLOW; ctx.shadowBlur = 18 * K;
     ribbon(pts, CFG.BLADE_WIDTH * K * 1.6); ctx.fill();
     ctx.shadowBlur = 0;
@@ -641,8 +978,13 @@ function drawBlade(t) {
   ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, 26 * K, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y, 6 * K, 0, Math.PI * 2); ctx.fill();
   const ring = (15 + 2 * Math.sin(t * 6)) * K;
+  ctx.beginPath(); ctx.arc(x, y, ring, 0, Math.PI * 2);
+  if (mode === "cam") {
+    // Keep the marker distinct even against a bright sleeve or cutout.
+    ctx.strokeStyle = "#07142c"; ctx.lineWidth = 5; ctx.stroke();
+  }
   ctx.strokeStyle = GOLD; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(x, y, ring, 0, Math.PI * 2); ctx.stroke();
+  ctx.stroke();
   for (let i = 0; i < 4; i++) {
     const a = t * 2.4 + (i * Math.PI) / 2;
     ctx.beginPath();
@@ -653,223 +995,470 @@ function drawBlade(t) {
   ctx.restore();
 }
 
-function font(weight, px) { return `${weight} ${Math.round(px)}px Rubik, system-ui, sans-serif`; }
-
-function panel(x, y, w, h, r = 18) {
-  ctx.fillStyle = "rgba(18,16,26,0.55)";
-  ctx.strokeStyle = "rgba(96,84,90,0.45)";
-  ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); ctx.stroke();
-}
-
-function heart(cx, cy, s, filled) {
-  ctx.beginPath();
-  ctx.moveTo(cx, cy + s * 0.9);
-  ctx.bezierCurveTo(cx - s * 1.6, cy - s * 0.1, cx - s * 0.7, cy - s * 1.2, cx, cy - s * 0.35);
-  ctx.bezierCurveTo(cx + s * 0.7, cy - s * 1.2, cx + s * 1.6, cy - s * 0.1, cx, cy + s * 0.9);
-  if (filled) { ctx.fillStyle = DANGER; ctx.fill(); }
-  else { ctx.strokeStyle = "#5c5256"; ctx.lineWidth = 2; ctx.stroke(); }
-}
-
-function drawHud(t) {
-  const s = Math.min(1, Math.max(0.7, W / 900));
-  const pad = 16;
-  panel(pad, pad, 190 * s, 76 * s);
-  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = "#acacb6"; ctx.font = font(700, 12 * s);
-  ctx.fillText("SCORE", pad + 18 * s, pad + 26 * s);
-  const pop = 1 + 0.2 * fx.scorePop;
-  ctx.fillStyle = fx.scorePop > 0.05 ? GOLD : "#f5f5fa"; ctx.font = font(900, 32 * s * pop);
-  ctx.fillText(Math.round(fx.scoreShown).toLocaleString(), pad + 18 * s, pad + 62 * s);
-
-  const lw = (40 + CFG.STARTING_LIVES * 34) * s;
-  const lx = W - lw - pad;
-  panel(lx, pad, lw, 76 * s);
-  ctx.fillStyle = "#acacb6"; ctx.font = font(700, 12 * s);
-  ctx.fillText("LIVES", lx + 18 * s, pad + 26 * s);
-  for (let i = 0; i < CFG.STARTING_LIVES; i++) {
-    const wob = game.lives === 1 && i === 0 ? 2.5 * Math.sin(t * 9) : 0;
-    heart(lx + 32 * s + i * 34 * s, pad + 52 * s + wob, 11 * s, i < game.lives);
-  }
-
-  if (game.state === State.PLAYING && game.combo >= 2) {
-    const pulse = 1 + 0.06 * Math.sin(t * 12);
-    ctx.textAlign = "center"; ctx.fillStyle = MINT; ctx.font = font(900, 26 * s * pulse);
-    ctx.fillText(`COMBO x${game.combo}`, W / 2, pad + 44 * s);
-  }
-  if (fx.lifeLost > 0) {
-    ctx.fillStyle = `rgba(255,50,60,${0.22 * fx.lifeLost})`;
-    ctx.fillRect(0, 0, W, H);
-  }
-}
-
 function drawTexts() {
+  if (fx.lifeLost > 0 && !reducedMotion.matches) {
+    const edge = ctx.createLinearGradient(0, H - H * .18, 0, H);
+    edge.addColorStop(0, "transparent");
+    edge.addColorStop(1, `rgba(255,46,76,${fx.lifeLost * .58})`);
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, H * .82, W, H * .18);
+  }
+  const s = clamp(K, .8, 1.25);
   ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
   for (const tx of fx.texts) {
     ctx.save();
-    ctx.globalAlpha = clamp(tx.life / 0.5, 0, 1);
-    ctx.font = font(900, (tx.small ? 18 : 30) * K);
-    ctx.lineWidth = 5; ctx.strokeStyle = "rgba(20,14,10,0.7)"; ctx.lineJoin = "round";
-    ctx.strokeText(tx.text, tx.x, tx.y);
-    ctx.fillStyle = tx.color; ctx.fillText(tx.text, tx.x, tx.y);
+    const x = clamp(tx.x, 85 * s, W - 85 * s);
+    const underHud = x < 200 || x > W - 200;
+    ctx.translate(x, clamp(tx.y, underHud ? 142 : 40, H - 32));
+    ctx.scale(s, s);
+    ctx.globalAlpha = clamp(tx.life / .3, 0, 1);
+    ctx.lineWidth = 7; ctx.strokeStyle = "#07142c"; ctx.lineJoin = "round";
+    ctx.font = `900 ${tx.small ? 23 : 36}px Rubik, system-ui, sans-serif`;
+    ctx.strokeText(tx.text, 0, 0);
+    ctx.fillStyle = tx.color; ctx.fillText(tx.text, 0, 0);
+    if (tx.label) {
+      ctx.font = "900 19px Rubik, system-ui, sans-serif";
+      ctx.strokeText(tx.label, 0, -29);
+      ctx.fillStyle = "#fff"; ctx.fillText(tx.label, 0, -29);
+    }
     ctx.restore();
   }
 }
 
-function glowTitle(text, x, y, px, color) {
-  ctx.save();
-  ctx.font = font(900, px); ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.shadowColor = color; ctx.shadowBlur = px * 0.5;
-  ctx.fillStyle = color; ctx.fillText(text, x, y);
-  ctx.shadowBlur = 0; ctx.lineWidth = Math.max(2, px * 0.06); ctx.strokeStyle = "rgba(40,24,6,0.8)";
-  ctx.strokeText(text, x, y); ctx.fillText(text, x, y);
-  ctx.restore();
-}
+// --- round and screen lifecycle ----------------------------------------------
+let lastT = 0;
+let frameId = 0;
+let milestone = "";
+let milestoneUntil = 0;
 
-function drawMenu(t) {
-  ctx.fillStyle = "rgba(0,0,0,0.42)"; ctx.fillRect(0, 0, W, H);
-  const s = Math.min(1.2, Math.max(0.55, W / 1100));
-  const cy = H * 0.4;
-  const icons = ["Watermelon", "Orange", "Apple", "Lemon", "Grape"];
-  icons.forEach((n, i) => {
-    const r = Math.round(28 * s);
-    const x = W / 2 + (i - 2) * r * 3.1;
-    blit(fruitSprite(n, r), x, cy - 130 * s + Math.sin(t * 2 + i) * 5 * s, Math.sin(t + i) * 0.15);
-  });
-  glowTitle("FRUIT NINJA", W / 2, cy - 30 * s, 70 * s, GOLD);
-  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = "#e8e8ee"; ctx.font = font(900, 22 * s);
-  ctx.fillText("C  A  M", W / 2, cy + 26 * s);
-  const bw = 330 * s;
-  const grad = ctx.createLinearGradient(W / 2 - bw / 2, 0, W / 2 + bw / 2, 0);
-  grad.addColorStop(0, "rgba(90,190,255,0)"); grad.addColorStop(1, "rgba(90,190,255,1)");
-  ctx.strokeStyle = grad; ctx.lineWidth = 5 * s; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(W / 2 - bw / 2, cy + 48 * s); ctx.lineTo(W / 2 + bw / 2, cy + 42 * s); ctx.stroke();
-  ctx.fillStyle = "#f2f2f6"; ctx.font = font(500, 18 * s);
-  ctx.fillText(mode === "cam" ? "Raise your index finger and slash" : "Swipe to slice, and don't touch the bombs", W / 2, cy + 88 * s);
-  if (mode) {
-    ctx.font = font(700, 18 * s); ctx.fillStyle = "#fff";
-    ctx.fillText("PRESS SPACE OR TAP TO PLAY", W / 2, cy + 124 * s);
+function practiceFrame(dt, t) {
+  const p = game.practice;
+  const step = p.step, first = p.firstCut;
+  game.time += dt * game.pace;
+  game.events = p.update(game.time, tip, trail, CFG.MIN_SLICE_SPEED * K * game.pace);
+  if (step === p.step && first === p.firstCut && !game.events.length) return;
+  p.layout(W, H, K);
+  if (step !== p.step || p.retry) trail.length = 0;
+  if (step !== p.step && !game.events.length) chirp(540, 880, .16);
+  if (p.done) {
+    game.completedAt = t;
+    disableTutorial();
   }
-  if (bestScore > 0) {
-    ctx.fillStyle = "#acacb6"; ctx.font = font(700, 14 * s);
-    ctx.fillText(`BEST  ${bestScore.toLocaleString()}`, W / 2, cy + 156 * s);
+  updateCoach();
+}
+
+function updateCoach() {
+  const { step, firstCut, retry, done } = game.practice;
+  if (done) {
+    coach.hidden = true;
+    byId("step").textContent = "All done!";
+    return;
+  }
+  byId("step").textContent = `${step + 1} / ${lessons.length} · ${lessons[step]}`;
+  const aim = mode === "cam"
+    ? "Raise one hand. Either hand works. Move the gold ring on your index fingertip into the target."
+    : "Move your mouse into the ring or touch it. Take your time. No lives to lose.";
+  const prompts = [
+    ["Find your blade", aim],
+    ["On target!", "Swipe quickly through the apple for 10 points."],
+    firstCut !== null
+      ? ["Orange sliced!", "Move into the ring below. Stay clear of the bomb."]
+      : [retry ? "Bomb hit. Try again!" : "Dodge the bomb", "A bomb ends a real round. Swipe vertically through the orange only."],
+    [retry ? "Almost! Try both together" : "Go for a combo", "Sweep through both fruit to earn 5 extra points on the second cut."],
+  ];
+  coach.classList.toggle("retry", retry);
+  coach.firstElementChild.textContent = prompts[step][0];
+  coach.lastElementChild.textContent = prompts[step][1];
+}
+
+function updateTracking(t) {
+  if (mode !== "cam") return;
+  // Brief detection gaps stop the clock immediately, without flickering the prompt.
+  if (!tip && hasTracked && t - tipSeenAt < .25) return;
+  // Give recovery instructions the whole line on narrow screens.
+  let text = "Tracking lost · Show one hand to resume";
+  if (tip || !hasTracked) {
+    text = tip ? "✓ Blade ready" : "Show one hand";
+    if (portrait?.status === "slow") text += " · Cutout off (slow)";
+    if (portrait?.status === "unavailable") text += " · Cutout unavailable";
+    if (portrait?.status === "loading") text += " · Loading cutout…";
+  }
+  if (tracking.textContent !== text) {
+    tracking.textContent = text;
+    tracking.classList.toggle("lost", !tip);
   }
 }
 
-function drawGameOver(t) {
-  const since = t - fx.overAt;
-  ctx.fillStyle = `rgba(0,0,0,${Math.min(0.5, since)})`; ctx.fillRect(0, 0, W, H);
-  if (since < 0.5) return;
-  const s = Math.min(1.2, Math.max(0.55, W / 1100));
-  const cy = H * 0.42;
-  glowTitle("GAME OVER", W / 2, cy - 50 * s, 64 * s, "#ff5c60");
-  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = "#b2b2be"; ctx.font = font(700, 15 * s);
-  ctx.fillText("FINAL SCORE", W / 2, cy + 20 * s);
-  ctx.fillStyle = GOLD; ctx.font = font(900, 54 * s);
-  ctx.fillText(game.score.toLocaleString(), W / 2, cy + 74 * s);
-  ctx.fillStyle = "#acacb6"; ctx.font = font(700, 14 * s);
-  ctx.fillText(game.score >= bestScore && game.score > 0 ? "NEW BEST!" : `BEST  ${bestScore.toLocaleString()}`, W / 2, cy + 104 * s);
-  ctx.fillStyle = "#fff"; ctx.font = font(700, 17 * s);
-  ctx.fillText("SPACE or TAP to slice again", W / 2, cy + 144 * s);
+function updateCounters() {
+  score.textContent = game.score.toLocaleString();
+  byId("level").textContent = game.run ? `Lv ${game.run.stage.level}` : `Stage ${game.throws.stage.level}`;
+  if (game.run) {
+    byId("count").textContent = `${game.sliced} / ${game.run.stage.goal}`;
+    byId("progress").max = game.run.stage.goal;
+    byId("progress").value = game.sliced;
+  }
+  lives.setAttribute("aria-label", `${game.lives} of ${CFG.STARTING_LIVES} lives left`);
+  Array.from(lives.children).forEach((heart, index) => heart.classList.toggle("lost", index >= game.lives));
 }
 
-// --- main loop ---------------------------------------------------------------
-let lastT = now();
-let demoAt = 0;
-
-function begin() {
-  if (game.state === State.GAME_OVER && now() - fx.overAt < 0.8) return; // avoid instant restart mid-swipe
-  game.start(now());
-  fx.halves = []; fx.particles = []; fx.texts = []; fx.scoreShown = 0;
-  controls.classList.add("hidden");
+function syncMusic() {
+  const state = music?.sync(game.clock) ?? "off";
+  const { title } = game.clock.track;
+  const label = state === "unavailable" ? `${title} · offline` : title;
+  if (trackLabel.textContent !== label) trackLabel.textContent = label;
+  trackLabel.classList.toggle("silent", state !== "playing");
+  if (game.launched && !reducedMotion.matches) {
+    trackLabel.animate([{ color: GOLD, transform: "scale(1.1)" }, { color: MINT, transform: "none" }], 180);
+  }
 }
 
-function demoTrail(t) {
-  // Idle menu swipe so the title screen shows off the blade before anyone plays.
-  if (mode || trail.length) return;
-  if (t > demoAt) demoAt = t + 2.2;
-  const p = 1 - (demoAt - t) / 1.1;
-  if (p < 0 || p > 1) return;
-  pushTip(W * (0.66 + 0.18 * p), H * (0.72 - 0.22 * Math.sin(p * Math.PI)), t);
+function updateHud(t) {
+  if (game.practice) return;
+  // Yield the corners at the apex of a throw. The swipe surface stays active.
+  const nearLeft = game.fruits.some(f => f.y - f.r < (game.run ? 175 : 140) && f.x - f.r < 180);
+  const nearRight = game.fruits.some(f => f.y - f.r < 80 && f.x + f.r > W - 210);
+  scoreboard.classList.toggle("near-fruit", nearLeft);
+  lives.classList.toggle("near-fruit", nearRight);
+  pauseButton.classList.toggle("near-fruit", nearRight);
+  if (game.events.length) {
+    updateCounters();
+    if (game.levelUp) {
+      const { level, title } = game.throws.stage;
+      milestone = `★ Stage ${level} · ${title}`;
+      milestoneUntil = t + 1.8;
+      chirp(660, 990, .26, .13);
+    }
+    if (game.combo) combo.firstElementChild.textContent = `${game.combo}×`;
+    if (!reducedMotion.matches) {
+      const target = game.events.some(e => e.missed) ? lives : score;
+      target.animate([{ transform: "scale(1.15)" }, { transform: "scale(1)" }], 220);
+    }
+  }
+  if (combo.hidden !== (game.combo === 0)) combo.hidden = game.combo === 0;
+  if (game.combo && !reducedMotion.matches) {
+    const left = 1 - (t - game.lastSliceAt) / COMBO_WINDOW;
+    combo.lastElementChild.style.transform = `scaleX(${left})`;
+  }
+  let message = "";
+  if (game.run?.warning) message = game.run.warning;
+  else if (t < milestoneUntil) message = milestone;
+  else if (t < 2.4 && !game.sliced && (mode !== "cam" || hasTracked)) message = mode === "cam"
+    ? "Swipe your index finger through fruit" : "Swipe fast or move your mouse • No click needed";
+  hint.classList.toggle("milestone", t < milestoneUntil);
+  hint.classList.toggle("warning", !!game.run?.warning);
+  if (hint.textContent !== message) hint.textContent = message;
+}
+
+function showMenu(message = "") {
+  cancelAnimationFrame(frameId);
+  music?.stop();
+  game.clock = null;
+  game.run = null;
+  game.state = State.MENU;
+  game.fruits = [];
+  game.practice = null;
+  mixer.close();
+  graduation.close();
+  pauseDialog.close();
+  stopCamera();
+  resetBlade();
+  hud.hidden = canvas.hidden = results.hidden = true;
+  menu.hidden = false;
+  if (selected) selectLevel(levels[progress.unlocked - 1]);
+  feedback.textContent = "";
+  statusEl.textContent = message;
+  (mode === "pointer" ? btnPointer : btnCam).focus();
+  mode = null;
+}
+
+function begin(practice = false) {
+  cancelAnimationFrame(frameId);
+  music?.stop();
+  portrait?.reset();
+  mixer.close();
+  graduation.close();
+  lastT = now();
+  game.start(practice);
+  displayBest();
+  resetBlade();
+  fx.halves = []; fx.particles = []; fx.cuts = []; fx.texts = [];
+  fx.shake = fx.flash = fx.lifeLost = 0;
+  hasTracked = false;
+  milestoneUntil = 0;
+  hint.textContent = "";
+  menu.hidden = results.hidden = combo.hidden = true;
+  guide.close();
+  hud.hidden = canvas.hidden = false;
+  tracking.hidden = mode !== "cam";
+  updateTracking(lastT);
+  scoreboard.hidden = lives.hidden = practice;
+  byId("quota").hidden = !game.run;
+  byId("lesson-bar").hidden = coach.hidden = !practice;
+  pauseButton.classList.remove("near-fruit");
+  if (practice) updateCoach();
+  else {
+    if (game.run) {
+      milestone = `Level ${selected.level} · ${selected.title} · Slice ${selected.goal}`;
+      milestoneUntil = 2.1;
+    }
+    trackLabel.textContent = game.clock.track.title;
+    trackLabel.classList.add("silent");
+    updateCounters();
+    updateHud(0);
+  }
+  feedback.textContent = practice ? "Tutorial started." : game.run
+    ? `${milestone}. Three lives.` : "Endless started. Three lives.";
+  canvas.focus();
+  if (document.hidden) togglePause();
+  else frameId = requestAnimationFrame(frame);
+}
+
+function togglePause() {
+  if (game.state !== State.PLAYING || graduation.open) return;
+  resetBlade();
+  if (pauseDialog.open) {
+    enableAudio();
+    lastT = now();
+    pauseDialog.close();
+    canvas.focus();
+    frameId = requestAnimationFrame(frame);
+  } else {
+    cancelAnimationFrame(frameId);
+    music?.stop();
+    portrait?.reset();
+    pauseDialog.showModal();
+  }
+}
+
+function finish(t) {
+  music?.stop();
+  portrait?.reset();
+  resetBlade();
+  fx.overAt = t;
+  game.fruits = [];
+  hint.textContent = "";
+  const won = game.state === State.CLEAR;
+  const following = won ? levels[selected.level] : null;
+  const label = selected ? `Level ${selected.level} · ${selected.title}` : `Stage ${game.throws.stage.level}`;
+  game.record = game.score > currentBest();
+  let saved = true;
+  if (selected) {
+    progress.record(selected.level, slow.checked, game.score, won);
+    saved = save(campaignKey, JSON.stringify(progress));
+  } else if (game.record) {
+    bests.set(bestKey(), game.score);
+    save(bestKey(), game.score);
+  }
+  displayBest();
+  results.classList.toggle("won", won);
+  byId("over").textContent = won ? following ? "Level clear!" : "Grove master!" : "Game over";
+  const path = byId("path");
+  path.hidden = !selected;
+  if (selected) {
+    path.replaceChildren(...levels.map(({ level }) => {
+      const pip = document.createElement("i");
+      pip.classList.toggle("filled", level <= progress.cleared);
+      pip.classList.toggle("here", level === selected.level);
+      return pip;
+    }));
+    path.setAttribute("aria-label", `${progress.cleared} of ${levels.length} levels cleared`);
+  }
+  byId("record").textContent = game.record ? "★ New best! ★" : "Final score";
+  const summary = won ? `${progress.cleared}/${levels.length} cleared` : label;
+  byId("recap").textContent = `${slow.checked ? "Slow" : "Standard"} · ${summary} · Bombs dodged: ${game.dodged}`
+    + (saved ? "" : " · Progress for this session only");
+  byId("reason").querySelector("use").setAttribute("href", won ? "#cup" : game.lives ? "#bomb" : "#heart");
+  byId("reason").querySelector("span").textContent = won
+    ? following ? `${label} complete` : "All 16 levels complete!"
+    : game.lives ? "You sliced a bomb!" : "Three misses. Out of lives!";
+  next.hidden = !following;
+  if (following) {
+    next.firstElementChild.textContent = `Next level · ${following.level}`;
+    const preview = document.createElement("small");
+    preview.textContent = `${following.title} · Slice ${following.goal}`;
+    next.firstElementChild.append(preview);
+  }
+  replay.className = following ? "plain" : "action gold";
+  replay.textContent = selected ? won ? "Replay level" : `Retry level ${selected.level}` : "Play again";
+  byId("change").textContent = mode === "cam" ? "Stop camera & menu" : "Main menu";
+  byId("total").textContent = game.score.toLocaleString();
+  byId("sliced").textContent = selected ? `${game.sliced}/${selected.goal}` : game.sliced;
+  byId("chain").textContent = game.topCombo ? `${game.topCombo}×` : "—";
+}
+
+function showResults() {
+  hud.hidden = canvas.hidden = true;
+  results.hidden = false;
+  results.scrollTop = 0;
+  feedback.textContent = `${byId("over").textContent}. ${byId("reason").textContent} Final score ${game.score}.`;
+  (next.hidden ? replay : next).focus();
+  if (game.state === State.CLEAR) {
+    chirp(520, 660, .14);
+    chirp(660, 780, .15, .12);
+    chirp(780, 1040, .35, .24);
+  } else if (game.record) {
+    chirp(520, 780, .2);
+    chirp(780, 1040, .3, .14);
+  }
 }
 
 function frame() {
   const t = now();
-  const dt = Math.min(0.05, t - lastT);
+  const dt = Math.min(.05, t - lastT);
   lastT = t;
-
-  if (mode === "cam") trackHand(t);
-  demoTrail(t);
-  ageTrail(t);
-
-  const wasPlaying = game.state === State.PLAYING;
-  game.update(dt, trail, t);
-  for (const e of game.events) (e.bomb ? spawnBombFx : spawnSliceFx)(e);
-  if (wasPlaying && game.state === State.GAME_OVER) {
-    fx.overAt = t;
-    for (const f of game.fruits) if (!f.isBomb) spawnSliceFx({ ...f, points: 0, angle: 0, combo: 0, quiet: true });
-    game.fruits = [];
-    if (game.score > bestScore) {
-      bestScore = game.score;
-      try { localStorage.setItem("fnc-best", String(bestScore)); } catch { /* storage unavailable */ }
+  if (game.state === State.PLAYING) {
+    ageTrail(t);
+    if (mode === "cam" && !game.practice?.done) {
+      try { trackHand(t); } catch {
+        showMenu("Tracking interrupted. Retry or choose mouse / touch.");
+        return;
+      }
+      updateTracking(t);
     }
+    game.events = [];
+    if (game.practice?.done) {
+      if (t - game.completedAt >= .55) {
+        portrait?.reset();
+        graduation.showModal();
+        return;
+      }
+    } else if (mode !== "cam" || tip) {
+      if (game.practice) practiceFrame(dt, t);
+      else {
+        game.update(dt, trail);
+        if (game.state === State.PLAYING) syncMusic();
+      }
+    } else music?.stop();
+    for (const e of game.events) {
+      if (e.missed) missFx(e);
+      else if (e.bomb) spawnBombFx(e);
+      else spawnSliceFx(e);
+    }
+    updateHud(game.time);
+    if (game.state !== State.PLAYING) finish(t);
+  } else if (t - fx.overAt >= .65) {
+    // Let the last miss or explosion land before exposing replay to a tap.
+    showResults();
+    return;
   }
   updateFx(dt);
-
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawBackdrop();
   ctx.save();
-  if (fx.shake > 0) {
+  if (fx.shake > 0 && !reducedMotion.matches) {
     const m = fx.shake * 14 * K;
     ctx.translate(rand(-m, m), rand(-m, m));
   }
-  drawBackdrop();
   drawFruits(t);
   drawHalves();
   drawParticles();
-  drawTexts();
+  drawCuts();
   ctx.restore();
-  if (fx.flash > 0) { ctx.fillStyle = `rgba(255,236,200,${fx.flash * 0.8})`; ctx.fillRect(0, 0, W, H); }
-  if (game.state !== State.MENU) drawHud(t);
-  if (game.state === State.MENU) drawMenu(t);
-  if (game.state === State.GAME_OVER) drawGameOver(t);
-  drawBlade(t);
-
-  requestAnimationFrame(frame);
+  if (fx.flash > 0 && !reducedMotion.matches) {
+    ctx.fillStyle = `rgba(255,174,98,${fx.flash * .32})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (game.state === State.PLAYING) drawBlade(t);
+  drawTexts();
+  frameId = requestAnimationFrame(frame);
 }
 
 // --- wiring ------------------------------------------------------------------
-btnPointer.addEventListener("click", (e) => {
-  e.stopPropagation();
+function disableTutorial() {
+  tutorial.checked = false;
+  save("fnc-tutorial", "off");
+}
+
+tutorial.addEventListener("change", () => save("fnc-tutorial", tutorial.checked ? "on" : "off"));
+campaign.addEventListener("click", openMap);
+endless.addEventListener("click", () => selectLevel(null));
+byId("back").addEventListener("click", () => levelMap.close());
+byId("reset").addEventListener("click", () => byId("confirm").showModal());
+byId("cancel-reset").addEventListener("click", () => byId("confirm").close());
+byId("erase").addEventListener("click", () => {
+  progress = new Progress();
+  const saved = save(campaignKey, JSON.stringify(progress));
+  byId("confirm").close();
+  levelMap.close();
+  selectLevel(levels[0]);
+  openMap();
+  if (!saved) byId("clears").textContent = "Storage unavailable · Reset for this session only";
+});
+for (const input of document.querySelectorAll('[name="pace"]')) {
+  input.addEventListener("change", () => {
+    save("fnc-pace", input.value);
+    displayBest();
+  });
+}
+function changeSound() {
+  save("fnc-sound", masterOn.checked ? "on" : "off");
+  save("fnc-music", musicOn.checked ? "on" : "off");
+  save("fnc-volume", volume.value);
+  mix();
+  enableAudio();
+}
+
+for (const button of document.querySelectorAll("[data-mixer]")) {
+  button.addEventListener("click", () => {
+    mix();
+    mixer.showModal();
+  });
+}
+for (const control of [masterOn, musicOn, volume]) control.addEventListener("input", changeSound);
+sound.addEventListener("click", () => {
+  masterOn.checked = !masterOn.checked;
+  changeSound();
+  chirp(520, 840, .18);
+});
+byId("help").addEventListener("click", () => guide.showModal());
+btnCam.addEventListener("click", () => { enableAudio(); startCamera(); });
+btnPointer.addEventListener("click", () => {
+  enableAudio();
+  stopCamera();
   mode = "pointer";
+  begin(tutorial.checked);
+});
+function playRound() {
+  enableAudio();
   begin();
+}
+byId("skip").addEventListener("click", () => { disableTutorial(); playRound(); });
+byId("start-round").addEventListener("click", playRound);
+byId("retry").addEventListener("click", () => begin(true));
+byId("leave").addEventListener("click", () => showMenu());
+graduation.addEventListener("cancel", (e) => { e.preventDefault(); showMenu(); });
+pauseButton.addEventListener("click", togglePause);
+byId("resume").addEventListener("click", togglePause);
+pauseDialog.addEventListener("cancel", (e) => { e.preventDefault(); togglePause(); });
+byId("quit").addEventListener("click", () => showMenu());
+replay.addEventListener("click", playRound);
+next.addEventListener("click", () => {
+  if (game.state !== State.CLEAR || results.hidden || next.hidden) return;
+  selectLevel(levels[selected.level]);
+  playRound();
 });
-
-btnCam.addEventListener("click", async (e) => {
-  e.stopPropagation();
-  btnCam.disabled = btnPointer.disabled = true;
-  try {
-    await initCamera();
-    mode = "cam";
-    statusEl.textContent = "";
-    begin();
-  } catch (err) {
-    console.error(err);
-    statusEl.textContent = "Couldn't start the camera. You can still play with mouse or touch.";
-    btnPointer.disabled = false;
-  } finally {
-    btnCam.disabled = false;
-  }
+byId("change").addEventListener("click", () => showMenu());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && !pauseDialog.open) togglePause();
 });
-
+window.addEventListener("pagehide", () => showMenu());
 window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && mode) { e.preventDefault(); if (game.state !== State.PLAYING) begin(); }
-  if ((e.key === "Escape" || e.key === "q") && game.state !== State.MENU) {
-    game.state = State.MENU;
-    game.fruits = [];
+  if (guide.open || mixer.open || levelMap.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.code === "KeyM") {
+    musicOn.checked = !musicOn.checked;
+    changeSound();
+    feedback.textContent = music?.muted || !music ? "Music muted." : "Music on.";
+  }
+  if (e.code === "KeyP") togglePause();
+  if (e.key === "Escape" && (pauseDialog.open || graduation.open)) return;
+  if ((e.key === "Escape" || e.code === "KeyQ") && (game.state !== State.MENU || btnCam.disabled)) showMenu();
+  if (e.code === "Space" && !results.hidden && !(e.target instanceof HTMLButtonElement)) {
+    e.preventDefault();
+    (next.hidden ? replay : next).click();
   }
 });
 
+mix();
+selectLevel(selected);
 resize();
-requestAnimationFrame(frame);
