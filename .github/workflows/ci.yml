@@ -1,0 +1,40 @@
+name: CI
+
+'on': [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install project and test dependencies
+        run: python -m pip install ".[dev]"
+      - name: Run pytest
+        run: python -m pytest -q
+
+  javascript:
+    name: JavaScript checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check browser module syntax
+        run: node --input-type=module --check < web/game.js
+      - name: Run discovered Node tests
+        run: node --test
