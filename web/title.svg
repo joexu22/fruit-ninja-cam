@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 868 263">
+  <defs>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fffba2"/><stop offset=".28" stop-color="#ffe44c"/>
+      <stop offset=".55" stop-color="#ffcd18"/><stop offset=".56" stop-color="#ffbe0a"/><stop offset="1" stop-color="#ff9122"/>
+    </linearGradient>
+    <linearGradient id="snow" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".54" stop-color="#fffbed"/><stop offset=".55" stop-color="#ffefd3"/><stop offset="1" stop-color="#ffc77f"/>
+    </linearGradient>
+    <linearGradient id="red" x2="0" y2="1">
+      <stop stop-color="#ff5646"/><stop offset=".56" stop-color="#f92d35"/><stop offset="1" stop-color="#db173c"/>
+    </linearGradient>
+    <!-- Original, irregular block lettering. Separate silhouettes keep the bevels aligned. -->
+    <path id="n" d="M0 2 31 0 56 57 52 0 85 2 82 116 52 118 29 65 32 117 0 115Z"/>
+    <path id="i" d="M0 0 37 2 34 114 0 116Z"/>
+    <g id="fruit" fill-rule="evenodd">
+      <path transform="translate(34 39) rotate(-5)" d="M0 0 84 1 78 33 37 32 37 51 70 50 66 78 37 80 37 126 1 123Z"/>
+      <path transform="translate(121 36) rotate(-3)" d="M0 0 45 0Q84 0 83 39 83 64 62 72L86 111 48 119 32 77 34 116 1 116ZM32 27V54Q50 55 50 39 50 24 32 27"/>
+      <path transform="translate(211 31) rotate(1)" d="M0 1 35 0 34 73Q34 87 44 87T54 73L52 0 86 1 85 77Q85 119 43 118 1 118 1 77Z"/>
+      <use xlink:href="#i" transform="translate(304 31) rotate(-1)"/>
+      <path transform="translate(346 32) rotate(2)" d="M0 0 86 0 83 31 60 31 60 116 24 115 25 31 3 32Z"/>
+    </g>
+    <g id="ninja" fill-rule="evenodd">
+      <use xlink:href="#n" transform="translate(453 36) rotate(-2)"/>
+      <use xlink:href="#i" transform="translate(545 34) rotate(1)"/>
+      <use xlink:href="#n" transform="translate(588 33) rotate(1)"/>
+      <path transform="translate(676 36) rotate(2)" d="M6 0 77 0 76 75Q76 119 35 119 3 119 0 82L26 71Q28 89 35 88 42 88 42 75L42 30 6 30Z"/>
+      <path transform="translate(751 37) rotate(4)" d="M17 0 66 0 91 121 53 119 50 99 29 99 26 120 -9 117ZM32 74 48 74 39 30Z"/>
+    </g>
+    <g id="letters"><use xlink:href="#fruit"/><use xlink:href="#ninja"/></g>
+    <path id="spark" d="M0-23Q2-2 18 0 2 2 0 23-2 2-18 0-2-2 0-23" fill="white"/>
+  </defs>
+  <g transform="rotate(-2.5 434 120) skewX(-4) translate(10)" stroke-linejoin="round">
+    <path d="M147 41Q124-6 78 0q11 36 69 41" fill="#70d523" stroke="#082337" stroke-width="7"/>
+    <path d="M145 37 85 5q33 3 60 32" fill="#c9f353"/>
+    <use xlink:href="#letters" y="14" stroke="#091931" stroke-width="20"/>
+    <use xlink:href="#letters" stroke="#091931" stroke-width="20"/>
+    <use xlink:href="#fruit" y="9" fill="#ba4114" stroke="#ba4114" stroke-width="4"/>
+    <use xlink:href="#ninja" y="9" fill="#bc5640" stroke="#bc5640" stroke-width="4"/>
+    <use xlink:href="#fruit" stroke="#ffed88" stroke-width="4" fill="url(#sun)"/>
+    <use xlink:href="#ninja" stroke="#fff" stroke-width="4" fill="url(#snow)"/>
+    <path d="m43 46 43-4-36 10-5 21Zm178-6h22l-17 5-5 21Zm241 3 17-1-13 6-3 17Z" fill="#fff" opacity=".85"/>
+    <use xlink:href="#spark" x="73" y="37"/><use xlink:href="#spark" x="676" y="145"/>
+    <use xlink:href="#spark" x="610" y="35"/>
+  </g>
+  <g transform="translate(435 201) rotate(-3)">
+    <path fill="#ffb324" d="M-106-9-250 0-102 4Zm5 21-105 8 101 1Zm207-20L260-5 101 4Zm-3 22 104 5-104 3Z"/>
+    <path d="M-147-20h286l-19 26 15 26-60-5-169 6-50-1 20-26Z" fill="#b41837" stroke="#091931" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M-94-36Q0-41 98-33l-4 69q-100-8-189 1Z" fill="url(#red)" stroke="#091931" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M-89-32Q0-37 94-29L-89-26" fill="#ff9273"/>
+    <g fill="#fffde9" transform="skewX(-5)">
+      <rect x="-75" y="-15" width="32" height="29" rx="5"/><path d="M-39-8-27-15V14L-39 7Z"/>
+      <path d="M9-16 4-6Q-7-14-7-1T5 5L9 15Q-18 26-18-1T9-16M10 17l9-36h15l8 36H30l-1-6h-7l-1 6Zm13-14h6l-3-14Z" fill-rule="evenodd"/>
+      <path d="M45 17v-36h12l5 15 5-15h12v36H69V1l-5 13h-5L55 1v16Z"/>
+    </g>
+  </g>
+</svg>

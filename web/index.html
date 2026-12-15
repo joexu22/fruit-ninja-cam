@@ -8,49 +8,189 @@
 <meta name="description" content="Webcam Fruit Ninja in the browser. MediaPipe hand tracking turns your index fingertip into the blade. Runs entirely on your device.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;900&display=swap" rel="stylesheet">
-<style>
-  :root {
-    --bg: #111016;
-    --ink: #f2f2f6;
-    --muted: #aeaeb8;
-    --gold: #fac456;
-    --panel: rgba(18, 16, 26, 0.62);
-    --border: rgba(96, 84, 90, 0.5);
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; }
-  body { font-family: Rubik, system-ui, sans-serif; -webkit-user-select: none; user-select: none; touch-action: none; }
-  canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; cursor: crosshair; }
-  video { display: none; }
-  #controls {
-    position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%);
-    display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; width: min(560px, calc(100vw - 32px));
-  }
-  #controls.hidden { display: none; }
-  button {
-    font: 700 15px Rubik, system-ui, sans-serif; letter-spacing: .02em; color: var(--ink);
-    background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 12px 18px; cursor: pointer;
-  }
-  button.primary { background: var(--gold); color: #1a1408; border-color: transparent; }
-  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-  #status { width: 100%; text-align: center; font-size: 13px; color: var(--muted); min-height: 1.2em; }
-  #footer {
-    position: fixed; right: 12px; bottom: 8px; font-size: 12px; color: var(--muted); opacity: .8;
-  }
-  #footer a { color: var(--muted); }
-  @media (max-width: 600px) { #footer { display: none; } }
-</style>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="stage" aria-label="Fruit Ninja Cam game"></canvas>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="camera" viewBox="0 0 24 24"><rect x="1" y="5" width="15" height="14" rx="3"/><path d="M18 9l4-3q1-1 1 1v10q0 2-1 1l-4-3Z"/></symbol>
+  <symbol id="cursor" viewBox="0 0 24 24"><path d="M3 2Q2 1.5 2 3l5.5 18q.5 1.5 1.5.2l3.3-5.4 5.3 5.4q.8.8 1.5 0l2.1-2.2q.8-.7 0-1.5L16 12.3 21.3 9q1.4-1-.2-1.5Z"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 11V8a5 5 0 0 1 10 0v3" stroke="currentColor" fill="none" stroke-width="3"/></symbol>
+  <symbol id="cup" viewBox="0 0 24 24">
+    <path d="M7 5H2q0 8 7 8m8-8h5q0 8-7 8M12 14v5m-4 2h8" stroke="#ffad2e" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+    <path d="M5 2h14q0 14-7 14T5 2M8 18h8l2 4H6Z" fill="#ffdc50"/><path d="m12 4 1.2 2.4 2.7.4-2 1.9.5 2.7L12 10l-2.4 1.4.5-2.7-2-1.9 2.7-.4Z" fill="#e18414"/>
+  </symbol>
+  <symbol id="heart" viewBox="0 0 24 24">
+    <path d="M12 22C9 19 1 14 1 8a6 6 0 0 1 11-3 6 6 0 0 1 11 3c0 6-8 11-11 14" fill="#d82052"/>
+    <path d="M12 19C9 16 1 12 1 8a6 6 0 0 1 11-3 6 6 0 0 1 11 3q0 4-11 11" fill="#ff5262"/>
+    <path d="M4 8q0-3 3-3" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="bomb" viewBox="0 0 28 28">
+    <path d="M15 9Q16 1 22 5" fill="none" stroke="#ffb12c" stroke-width="2.5"/><path d="m22 5 2-5 1 4h3l-3 2 1 4-4-3-4 1 2-3-2-4Z" fill="#ffda49"/>
+    <circle cx="12" cy="16" r="10" fill="#111429" stroke="#9da9ce"/><path d="M5 15q1-5 6-6" fill="none" stroke="#697693" stroke-width="3" stroke-linecap="round"/>
+    <path d="m10 15 6 6m0-6-6 6" stroke="#ff4b5a" stroke-width="2.6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="melon" viewBox="0 0 30 30">
+    <g transform="rotate(-28 15 15)">
+      <path d="M1 9a14 14 0 0 0 28 0" fill="#50cb42"/><path d="M3 9a12 12 0 0 0 24 0" fill="#fff4b5"/><path d="M5 9a10 10 0 0 0 20 0" fill="#ff4959"/>
+      <path d="m10 12-1 1m6 1v2m5-4 1 1" stroke="#371831" stroke-width="1.8" stroke-linecap="round"/>
+    </g>
+  </symbol>
+  <symbol id="speaker" viewBox="0 0 24 24">
+    <path d="M2 8h4l7-5v18l-7-5H2Z"/>
+    <path d="M16 8q4 4 0 8m3-11q7 7 0 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="muted" viewBox="0 0 24 24"><path d="M2 8h4l7-5v18l-7-5H2Z"/><path d="m16 9 6 6m0-6-6 6" stroke="currentColor" stroke-width="2.5"/></symbol>
+</svg>
+<canvas id="stage" aria-label="Fruit Ninja Cam playfield" tabindex="-1" hidden></canvas>
 <video id="cam" playsinline muted></video>
-<div id="controls">
-  <button id="play-cam" class="primary">Play with webcam</button>
-  <button id="play-pointer">Play with mouse / touch</button>
-  <div id="status">Camera frames are processed on your device and never uploaded.</div>
-</div>
-<div id="footer"><a href="https://github.com/joexu22/fruit-ninja-cam">source on GitHub</a> · MediaPipe Hand Landmarker</div>
+<main id="menu" class="screen">
+  <div class="art" aria-hidden="true">
+    <svg class="left"><use href="fruit.svg#watermelon"/></svg>
+    <svg class="right"><use href="fruit.svg#orange"/></svg>
+    <svg class="left low"><use href="fruit.svg#apple"/></svg>
+    <svg class="right low"><use href="fruit.svg#grapes"/></svg>
+  </div>
+  <header>
+    <div class="best"><svg aria-hidden="true"><use href="#cup"/></svg>Best <b data-best>0</b></div>
+    <button class="round" data-mixer aria-label="Music settings" title="Music settings">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4 22 1v15a4 4 0 1 1-3-4V7L11 9v10a4 4 0 1 1-3-4Z"/></svg>
+    </button>
+    <button class="round" id="sound" aria-label="All sound" aria-pressed="true" title="Toggle all sound"><svg aria-hidden="true"><use href="#speaker"/></svg></button>
+    <button class="round" id="help" aria-label="How to play" title="How to play">?</button>
+  </header>
+  <div class="home">
+    <h1><img src="title.svg" alt="Fruit Ninja Cam"></h1>
+    <div class="rules">
+      <span><svg aria-hidden="true"><use href="#melon"/></svg>Slice fruit</span>
+      <span><svg aria-hidden="true"><use href="#bomb"/></svg>Avoid bombs</span>
+      <span><svg aria-hidden="true"><use href="#heart"/></svg>3 lives</span>
+    </div>
+    <div class="modes" role="group" aria-label="Game mode">
+      <button id="campaign" aria-haspopup="dialog" aria-pressed="true">
+        <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M1 1h8v8H1zm10 0h8v8h-8zM1 11h8v8H1zm10 0h8v8h-8z"/></svg>
+        <span>Campaign <b id="selection"></b><small id="objective"></small></span>
+        <svg aria-hidden="true"><use href="#arrow"/></svg>
+      </button>
+      <button id="endless" aria-pressed="false">Endless</button>
+    </div>
+    <div class="settings">
+      <label class="lesson"><input id="tutorial" type="checkbox" checked> Tutorial first</label>
+      <div class="pace" role="group" aria-label="Difficulty">
+        <label><input type="radio" name="pace" value="standard" checked><span>Standard</span></label>
+        <label><input id="slow" type="radio" name="pace" value="slow"><span>Slow</span></label>
+      </div>
+    </div>
+    <div id="controls">
+      <button id="play-cam" class="action gold">
+        <svg aria-hidden="true"><use href="#camera"/></svg>
+        <span>Play with webcam<small>One hand · Either hand works</small></span>
+        <svg aria-hidden="true"><use href="#arrow"/></svg>
+      </button>
+      <button id="play-pointer" class="action">
+        <svg aria-hidden="true"><use href="#cursor"/></svg>
+        <span>Mouse / touch<small>Move your mouse or swipe the screen</small></span>
+        <svg aria-hidden="true"><use href="#arrow"/></svg>
+      </button>
+    </div>
+    <p class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 11V8a5 5 0 0 1 10 0v3" stroke="currentColor" fill="none" stroke-width="3"/></svg>Video and level progress stay on your device. No uploads.</p>
+    <div id="status" role="status"></div>
+  </div>
+  <footer><a href="https://github.com/joexu22/fruit-ninja-cam">Source on GitHub ↗</a></footer>
+</main>
+
+<dialog id="map" class="card" aria-labelledby="map-title">
+  <h2 id="map-title">Level select</h2>
+  <p id="clears"></p>
+  <div id="tiles"></div>
+  <p id="preview" role="status"></p>
+  <button class="plain" id="reset">Reset progress</button>
+  <button class="plain" id="back">Back</button>
+</dialog>
+<dialog id="confirm" class="card" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">Start over?</h2>
+  <p>Erase all campaign unlocks and level scores on this device? Endless scores and settings stay.</p>
+  <button class="action gold" id="cancel-reset" autofocus>Keep progress</button>
+  <button class="plain" id="erase">Erase campaign</button>
+</dialog>
+<section id="hud" aria-label="Round" hidden>
+  <div class="scoreboard">
+    <div class="score">Score <b id="score">0</b></div>
+    <div id="quota" hidden>
+      <label for="progress">Slice <b id="count"></b></label>
+      <progress id="progress"></progress>
+    </div>
+    <div class="best"><svg aria-hidden="true"><use href="#cup"/></svg>Best <b data-best>0</b> · <span id="level"></span></div>
+    <div id="track"></div>
+    <div id="combo" hidden><b></b> combo<i></i></div>
+  </div>
+  <div id="lives" role="img">
+    <svg><use href="#heart"/></svg><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg>
+  </div>
+  <div id="lesson-bar" hidden>
+    <strong id="step"></strong>
+    <button id="skip">Skip tutorial</button>
+  </div>
+  <button id="pause" class="round" aria-label="Pause game" title="Pause (P)"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/></svg></button>
+  <div id="tracking" role="status" hidden></div>
+  <div id="coach" role="status" hidden><strong></strong><span></span></div>
+  <div id="hint" role="status"></div>
+</section>
+<div id="feedback" class="sr-only" role="status"></div>
+
+<dialog id="graduation" class="card" aria-labelledby="ready">
+  <h2 id="ready">Nice combo!</h2>
+  <p>Tutorial complete. Start with three lives and a clean score.</p>
+  <button class="action gold" id="start-round">Start round</button>
+  <button class="plain" id="retry">Replay tutorial</button>
+  <button class="plain" id="leave">Main menu</button>
+</dialog>
+<section id="results" class="screen" aria-labelledby="over" hidden>
+  <div class="card">
+    <h2 id="over">Game over</h2>
+    <p id="reason"><svg aria-hidden="true"><use href="#heart"/></svg><span></span></p>
+    <div id="path" role="img" hidden></div>
+    <div class="final"><span id="record">Final score</span><strong id="total"></strong><small id="recap"></small></div>
+    <div class="stats">
+      <span>Best<b data-best></b></span><span>Sliced<b id="sliced"></b></span><span>Top combo<b id="chain"></b></span>
+    </div>
+    <button class="action gold" id="next" hidden><span></span><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+    <button class="action gold" id="replay">Play again</button>
+    <button class="plain" id="change">Change controls</button>
+    <small class="keys">Enter to select · Esc for menu</small>
+  </div>
+</section>
+<dialog id="guide" class="card" aria-labelledby="guide-title">
+  <h2 id="guide-title">How to play</h2>
+  <p><strong>Webcam:</strong> Allow camera access and raise one hand. Either hand works. The gold ring marks your blade. Swipe your index finger through fruit. To switch, lower your hand until the ring disappears, then raise the other.</p>
+  <p>The camera puts you in the grove using an on-device cutout. Edges can be imperfect. If the cutout is slow or unavailable, play with your tracked blade over the forest.</p>
+  <p><strong>Mouse / touch:</strong> Sweep your cursor without clicking, or swipe on the screen.</p>
+  <p><strong>Tutorial first</strong> lets you practice without losing lives. Check it again to replay.</p>
+  <p><strong>+10 per fruit.</strong> Chain hits within 0.6 seconds for 5 more points per slice. Slow gives you 0.8 seconds and slows throws by 25%.</p>
+  <p><strong>Campaign:</strong> Slice the target number to unlock the next level. Pairs start at level 3, bombs at 5. Select Campaign to replay unlocked levels.</p>
+  <p><strong>Endless:</strong> Pairs start after 4 slices, bombs after 8. In both modes, the round waits for lost tracking.</p>
+  <p>Fruit launches on the beat. Slice at any time. Pause for music settings or press M to toggle the music.</p>
+  <p>Miss a fruit and lose a heart. Three misses or one bomb ends the round.</p>
+  <p class="keys">P to pause · Esc for menu · Enter to select</p>
+  <form method="dialog"><button class="action gold">Got it</button></form>
+</dialog>
+<dialog id="break" class="card" aria-labelledby="break-title">
+  <h2 id="break-title">Paused</h2>
+  <button class="action gold" id="resume">Resume</button>
+  <button class="plain" data-mixer>Music settings</button>
+  <button class="plain" id="quit">Main menu</button>
+</dialog>
+<dialog id="mixer" class="card" aria-labelledby="music-title">
+  <h2 id="music-title">Music</h2>
+  <p id="music-info"></p>
+  <label class="lesson"><input type="checkbox" id="master-on" checked> Enable game audio</label>
+  <label class="lesson"><input type="checkbox" id="music-on" checked> Play music during rounds</label>
+  <label for="volume">Music volume <output id="percent" for="volume">35%</output></label>
+  <input type="range" min="0" max="100" value="35" id="volume">
+  <p id="music-status" role="status"></p>
+  <form method="dialog"><button class="action gold">Done</button></form>
+</dialog>
 <script type="module" src="game.js"></script>
 </body>
 </html>

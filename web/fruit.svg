@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs>
+    <radialGradient id="green" cx=".3" cy=".2" r=".78">
+      <stop stop-color="#ceff45"/><stop offset=".44" stop-color="#74cf15"/><stop offset=".8" stop-color="#1e953b"/><stop offset="1" stop-color="#075c45"/>
+    </radialGradient>
+    <radialGradient id="pink" cx=".38" cy=".15" r=".95">
+      <stop stop-color="#ff9980"/><stop offset=".34" stop-color="#ff5554"/><stop offset=".73" stop-color="#ff163a"/><stop offset="1" stop-color="#ca0e43"/>
+    </radialGradient>
+    <radialGradient id="red" cx=".34" cy=".22" r=".82">
+      <stop stop-color="#ffbb54"/><stop offset=".24" stop-color="#ff5a32"/><stop offset=".64" stop-color="#fa1938"/><stop offset=".89" stop-color="#b10c37"/><stop offset="1" stop-color="#f83b62"/>
+    </radialGradient>
+    <radialGradient id="gold" cx=".27" cy=".18" r=".8">
+      <stop stop-color="#fff97c"/><stop offset=".37" stop-color="#ffc31a"/><stop offset=".73" stop-color="#ff7614"/><stop offset=".95" stop-color="#dc3911"/><stop offset="1" stop-color="#ff8921"/>
+    </radialGradient>
+    <radialGradient id="purple" cx=".36" cy=".26" r=".8">
+      <stop stop-color="#eea3ff"/><stop offset=".35" stop-color="#b159f3"/><stop offset=".78" stop-color="#7026bd"/><stop offset=".93" stop-color="#490e86"/><stop offset="1" stop-color="#9236d8"/>
+    </radialGradient>
+    <linearGradient id="pulp" x2="1" y2=".7">
+      <stop stop-color="#ff710c"/><stop offset=".5" stop-color="#ffaf06"/><stop offset="1" stop-color="#ffdc31"/>
+    </linearGradient>
+    <path id="shine" d="M0-21Q3-3 16 0 3 1 0 21-3 2-16 0-3-3 0-21" fill="#fff386"/>
+    <g id="leaf">
+      <path d="M0 0Q12-40 79-36 51 11 0 0" fill="url(#green)"/>
+      <path d="M0 0q12-40 79-36Q51-31 0 0" fill="#9ae727"/>
+      <path d="M0 0q23-26 72-34Q25-19 0 0" fill="#eaff64"/>
+    </g>
+    <g id="seed">
+      <path d="M0-10Q-12 7 0 8 12 7 0-10" fill="#491430"/>
+      <path d="M-2-4Q-6 3-2 4Z" fill="#ffaaa1"/>
+    </g>
+    <g id="section">
+      <path d="M-3-14Q-5-6-11-11L-58-52Q-66-60-57-67-40-84-13-87-4-87-4-78Z" fill="url(#pulp)"/>
+      <path d="m-9-24-2-52-3 18-4-12 4 23-14-26 4 18-12-12 17 35-27-32 5 11-10-6Z" fill="#fff398" opacity=".53"/>
+      <path d="M-53-62Q-41-76-15-81" stroke="#fff9c1" stroke-width="3" stroke-dasharray="9 6 3 4" fill="none"/>
+    </g>
+    <g id="grape">
+      <circle r="36" fill="url(#purple)" stroke="#461478" stroke-width="2"/>
+      <ellipse cx="-12" cy="-18" rx="10" ry="5" transform="rotate(-24 -12 -18)" fill="#ffeaff" opacity=".84"/>
+      <circle cx="-23" cy="-7" r="3" fill="white" opacity=".7"/>
+    </g>
+    <g id="slash">
+      <path d="M4 352Q119 170 428 49 169 170 4 352" fill="#61fff5" opacity=".39"/>
+      <path d="M23 327Q174 147 428 49 171 168 23 327" fill="#faffeb"/>
+      <path d="M63 263Q131 191 219 144 143 179 63 263M290 122Q344 87 424 58Z" fill="#6affee"/>
+    </g>
+  </defs>
+  <symbol id="watermelon" viewBox="0 0 440 400">
+    <use xlink:href="#leaf" transform="translate(70 99) rotate(-84) scale(.74)"/>
+    <use xlink:href="#shine" x="324" y="65"/>
+    <use xlink:href="#shine" transform="translate(90 296) scale(.6)"/>
+    <g fill="url(#red)">
+      <path d="M132 165Q53 103 48 135T132 165M160 135Q136 56 118 72T160 135M295 154Q386 83 386 119T295 154M289 238Q368 221 354 247T289 238"/>
+      <circle cx="195" cy="64" r="8"/><circle cx="333" cy="286" r="9"/><circle cx="392" cy="184" r="6"/><circle cx="65" cy="203" r="10"/>
+    </g>
+    <g transform="translate(211 163) rotate(-29)">
+      <path d="M-133 0C-129 214 125 213 133 0Z" fill="url(#green)" stroke="#08383b" stroke-width="3"/>
+      <path d="M-132 5Q-115 116-14 157-73 138-84 56M-50 62Q-36 151-6 159-23 129-18 67M14 67Q25 130 4 159 40 145 49 59M76 49Q79 115 22 156 111 117 124 6" fill="#085c36" opacity=".8"/>
+      <path d="M-121 41Q-107 98-55 127" stroke="#baff3b" stroke-linecap="round" stroke-width="6" fill="none"/>
+      <ellipse rx="133" ry="76" fill="#b1f448"/>
+      <ellipse rx="127" ry="72" fill="#fffac4"/>
+      <ellipse rx="116" ry="64" fill="url(#pink)"/>
+      <path d="M-109-15Q-81-59 6-59-62-54-109-15" fill="#ffecbd"/>
+      <path d="M-98 5Q-81 52 19 55-87 62-98 5" fill="#ff6b62"/>
+      <use xlink:href="#seed" transform="translate(-81 -6) rotate(87)"/><use xlink:href="#seed" transform="translate(-52 -29) rotate(119) scale(.8)"/>
+      <use xlink:href="#seed" transform="translate(-6 -39) rotate(170) scale(.74)"/><use xlink:href="#seed" transform="translate(43 -32) rotate(230) scale(.8)"/>
+      <use xlink:href="#seed" transform="translate(81 -9) rotate(-101)"/><use xlink:href="#seed" transform="translate(63 17) rotate(-62)"/>
+      <use xlink:href="#seed" transform="translate(21 34) rotate(-31)"/><use xlink:href="#seed" transform="translate(-21 33) rotate(26)"/>
+      <use xlink:href="#seed" transform="translate(-59 19) rotate(58)"/>
+    </g>
+    <use xlink:href="#slash" transform="translate(0 34)"/>
+    <use xlink:href="#shine" transform="translate(327 132) scale(1.3)" />
+    <use xlink:href="#leaf" transform="translate(145 352) rotate(180) scale(.67)"/>
+  </symbol>
+  <symbol id="orange" viewBox="0 0 440 400">
+    <use xlink:href="#shine" x="107" y="64"/><use xlink:href="#shine" x="395" y="227"/>
+    <use xlink:href="#leaf" transform="translate(326 108) rotate(-5)"/>
+    <g fill="url(#gold)">
+      <path d="M141 183Q37 141 49 175T141 183M137 146Q61 89 95 88T137 146M296 175Q400 90 400 121T296 175M304 218Q388 223 369 247T304 218M128 233Q32 247 57 267T128 233"/>
+      <circle cx="362" cy="183" r="10"/><circle cx="293" cy="60" r="9"/><circle cx="95" cy="318" r="7"/><circle cx="36" cy="135" r="6"/>
+    </g>
+    <g transform="translate(210 191) rotate(34)">
+      <circle cy="18" r="123" fill="url(#gold)" stroke="#60273a" stroke-width="2"/>
+      <path d="M-95 75Q-43 152 46 121-32 163-95 75" fill="#ffbc28"/>
+      <g transform="scale(1 .79)">
+        <circle r="122" fill="#ffc826"/><circle r="114" fill="#fff6bd"/>
+        <g transform="scale(1.2)">
+          <use xlink:href="#section"/><use xlink:href="#section" transform="rotate(45)"/>
+          <use xlink:href="#section" transform="rotate(90)"/><use xlink:href="#section" transform="rotate(135)"/>
+          <use xlink:href="#section" transform="rotate(180)"/><use xlink:href="#section" transform="rotate(225)"/>
+          <use xlink:href="#section" transform="rotate(270)"/><use xlink:href="#section" transform="rotate(315)"/>
+        </g>
+      </g>
+    </g>
+    <use xlink:href="#slash" transform="translate(448 64) scale(-1 1)"/>
+    <use xlink:href="#shine" x="300" y="271"/>
+  </symbol>
+  <symbol id="apple" viewBox="0 0 320 310">
+    <use xlink:href="#leaf" transform="translate(243 233) rotate(51) scale(.76)"/>
+    <use xlink:href="#shine" transform="translate(254 80) scale(.7)"/>
+    <use xlink:href="#shine" x="53" y="200"/>
+    <g transform="rotate(21 145 154)">
+      <path d="M153 96C46 49 45 175 105 230Q125 247 151 233C221 283 303 43 153 96" fill="url(#red)" stroke="#651d3d" stroke-width="3"/>
+      <path d="M130 105q17 18 44-1-21 7-44 1" fill="#ad3130"/>
+      <path d="M152 110Q153 68 124 44l14-5q25 20 19 70" fill="#773718" stroke="#4d2031" stroke-width="3"/>
+      <use xlink:href="#leaf" transform="translate(152 78) rotate(-8)"/>
+      <path d="M88 137Q93 102 119 103T88 137" fill="#fffede" opacity=".94"/>
+      <circle cx="88" cy="146" r="4" fill="white"/>
+      <path d="M190 221Q231 189 229 131" stroke="#ff7367" fill="none" stroke-linecap="round" stroke-width="5"/>
+    </g>
+  </symbol>
+  <symbol id="grapes" viewBox="0 0 320 310">
+    <use xlink:href="#shine" x="241" y="229"/><use xlink:href="#shine" transform="translate(54 135) scale(.7)"/>
+    <g transform="rotate(-26 166 140)">
+      <path d="M163 106Q162 51 195 32" fill="none" stroke="#813d19" stroke-width="12"/>
+      <use xlink:href="#leaf" transform="translate(168 82) scale(-.92 .92)"/>
+      <use xlink:href="#grape" x="158" y="121"/><use xlink:href="#grape" x="162" y="222"/>
+      <use xlink:href="#grape" x="193" y="177"/><use xlink:href="#grape" x="130" y="181"/>
+      <use xlink:href="#grape" x="104" y="124"/><use xlink:href="#grape" x="217" y="120"/>
+      <use xlink:href="#grape" x="161" y="136"/>
+      <use xlink:href="#leaf" transform="translate(165 92) rotate(6)"/>
+    </g>
+  </symbol>
+</svg>
