@@ -6,9 +6,6 @@
 <title>Fruit Ninja Cam</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ccircle cx=%2250%22 cy=%2256%22 r=%2238%22 fill=%22%23d62e30%22/%3E%3Cpath d=%22M50 20 Q46 8 40 4%22 stroke=%22%23523418%22 stroke-width=%226%22 fill=%22none%22/%3E%3C/svg%3E">
 <meta name="description" content="Webcam Fruit Ninja in the browser. MediaPipe hand tracking turns your index fingertip into the blade. Runs entirely on your device.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -46,12 +43,6 @@
 <canvas id="stage" aria-label="Fruit Ninja Cam playfield" tabindex="-1" hidden></canvas>
 <video id="cam" playsinline muted></video>
 <main id="menu" class="screen">
-  <div class="art" aria-hidden="true">
-    <svg class="left"><use href="fruit.svg#watermelon"/></svg>
-    <svg class="right"><use href="fruit.svg#orange"/></svg>
-    <svg class="left low"><use href="fruit.svg#apple"/></svg>
-    <svg class="right low"><use href="fruit.svg#grapes"/></svg>
-  </div>
   <header>
     <div class="best"><svg aria-hidden="true"><use href="#cup"/></svg>Best <b data-best>0</b></div>
     <button class="round" data-mixer aria-label="Music settings" title="Music settings">
@@ -61,19 +52,46 @@
     <button class="round" id="help" aria-label="How to play" title="How to play">?</button>
   </header>
   <div class="home">
+    <div class="art" aria-hidden="true">
+      <svg class="left"><use href="fruit.svg#watermelon"/></svg>
+      <svg class="right"><use href="fruit.svg#orange"/></svg>
+      <svg class="left low"><use href="fruit.svg#apple"/></svg>
+      <svg class="right low"><use href="fruit.svg#grapes"/></svg>
+    </div>
+    <div class="crest">
+    <svg class="sun" viewBox="-160 -160 320 320" aria-hidden="true">
+      <defs>
+        <linearGradient id="sunset" x2="0" y2="1">
+          <stop stop-color="#ffef94"/><stop offset=".45" stop-color="#ff9a27"/>
+          <stop offset="1" stop-color="#ff4c49" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <circle r="100" fill="url(#sunset)"/>
+      <g fill="none" stroke="#ffe78b">
+        <circle r="106" stroke-width="2"/>
+        <circle r="116" stroke-dasharray="66 8 8 8 84 190.42" stroke-width="2" transform="rotate(47)"/>
+        <circle r="128" stroke-width="10" pathLength="96" stroke-dasharray="0.5 3.5"/>
+      </g>
+      <path fill="#fff5bb" d="M0-157 3-145 12-142 3-139 0-127-3-139-12-142-3-145Z"/>
+    </svg>
     <h1><img src="title.svg" alt="Fruit Ninja Cam"></h1>
     <div class="rules">
       <span><svg aria-hidden="true"><use href="#melon"/></svg>Slice fruit</span>
       <span><svg aria-hidden="true"><use href="#bomb"/></svg>Avoid bombs</span>
       <span><svg aria-hidden="true"><use href="#heart"/></svg>3 lives</span>
     </div>
+    </div>
+    <div class="deck">
     <div class="modes" role="group" aria-label="Game mode">
       <button id="campaign" aria-haspopup="dialog" aria-pressed="true">
         <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M1 1h8v8H1zm10 0h8v8h-8zM1 11h8v8H1zm10 0h8v8h-8z"/></svg>
         <span>Campaign <b id="selection"></b><small id="objective"></small></span>
         <svg aria-hidden="true"><use href="#arrow"/></svg>
       </button>
-      <button id="endless" aria-pressed="false">Endless</button>
+      <button id="endless" aria-pressed="false">
+        <svg aria-hidden="true" viewBox="0 0 28 24"><path d="M14 12C10 6 8 5 6 6C0 8 1 18 7 18C12 18 16 6 21 6C28 6 28 18 21 18C18 18 16 15 14 12Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+        Endless
+      </button>
     </div>
     <div class="settings">
       <label class="lesson"><input id="tutorial" type="checkbox" checked> Tutorial first</label>
@@ -90,12 +108,13 @@
       </button>
       <button id="play-pointer" class="action">
         <svg aria-hidden="true"><use href="#cursor"/></svg>
-        <span>Mouse / touch<small>Move your mouse or swipe the screen</small></span>
+        <span>Mouse / touch<small>Move your mouse or swipe</small></span>
         <svg aria-hidden="true"><use href="#arrow"/></svg>
       </button>
     </div>
-    <p class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 11V8a5 5 0 0 1 10 0v3" stroke="currentColor" fill="none" stroke-width="3"/></svg>Video and level progress stay on your device. No uploads.</p>
+    <p class="privacy"><svg aria-hidden="true"><use href="#lock"/></svg>Video and progress stay local. No uploads.</p>
     <div id="status" role="status"></div>
+    </div>
   </div>
   <footer><a href="https://github.com/joexu22/fruit-ninja-cam">Source on GitHub ↗</a></footer>
 </main>
